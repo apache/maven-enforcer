@@ -40,3 +40,7 @@ The [RequireMavenVersion](./requireMavenVersion.html) and [RequireJavaVersion](.
 |\[1.0,2.0\]|1.0 &lt;= x &lt;= 2.0|
 |(,1.0\],\[1.2,)|x &lt;= 1.0 or x &gt;= 1.2. Multiple sets are comma-separated|
 |(,1.1),(1.1,)|x != 1.1|
+
+Multiple sets must not overlap. For example, `(,1.2],[1.1,)` is rejected as invalid.
+
+A range has to be surrounded by brackets. For example, `1.0,2.0` is rejected as invalid, use `[1.0,2.0]` instead.

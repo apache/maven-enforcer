@@ -18,6 +18,7 @@
  */
 package org.apache.maven.enforcer.rules.version;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.VersionRange;
@@ -73,6 +74,7 @@ abstract class AbstractVersionEnforcer extends AbstractStandardEnforcerRule {
             } else {
                 try {
                     VersionRange versionRange = VersionRange.createFromVersionSpec(requiredVersionRange);
+                    checkSingleVersion(versionRange);
 
                     if (containsVersion(versionRange, actualVersion)) {
                         getLog().debug(msg + " is allowed in the range " + toString(versionRange) + ".");
@@ -87,9 +89,22 @@ abstract class AbstractVersionEnforcer extends AbstractStandardEnforcerRule {
                     }
                 } catch (InvalidVersionSpecificationException e) {
                     throw new EnforcerRuleException(
-                            "The requested " + variableName + " version " + requiredVersionRange + " is invalid.", e);
+                            "The requested " + variableName + " version " + requiredVersionRange + " is invalid: "
+                                    + e.getMessage(),
+                            e);
                 }
             }
+        }
+    }
+
+    /**
+     * Maven accepts any text without leading bracket as single version, e.g. <code>3.9,4.0</code>. Reject it if it was
+     * obviously meant as a range, otherwise it would be used as minimum version.
+     */
+    private static void checkSingleVersion(VersionRange versionRange) throws InvalidVersionSpecificationException {
+        ArtifactVersion singleVersion = versionRange.getRecommendedVersion();
+        if (singleVersion != null && StringUtils.containsAny(singleVersion.toString(), "[](),")) {
+            throw new InvalidVersionSpecificationException("Ranges must be surrounded by brackets: " + singleVersion);
         }
     }
 
