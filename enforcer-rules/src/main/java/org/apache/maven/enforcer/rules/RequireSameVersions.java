@@ -23,6 +23,7 @@ import javax.inject.Named;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,7 @@ import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginManagement;
 import org.apache.maven.model.ReportPlugin;
+import org.apache.maven.model.Reporting;
 import org.apache.maven.project.MavenProject;
 
 /**
@@ -160,8 +162,13 @@ public final class RequireSameVersions extends AbstractStandardEnforcerRule {
         }
     }
 
+    private List<ReportPlugin> getReportPlugins() {
+        Reporting reporting = project.getModel().getReporting();
+        return reporting == null ? Collections.emptyList() : reporting.getPlugins();
+    }
+
     private String getReportPluginVersion(Artifact artifact) {
-        for (ReportPlugin reportPlugin : project.getReportPlugins()) {
+        for (ReportPlugin reportPlugin : getReportPlugins()) {
             if (Objects.equals(artifact.getGroupId(), reportPlugin.getGroupId())
                     && Objects.equals(artifact.getArtifactId(), reportPlugin.getArtifactId())
                     && reportPlugin.getVersion() != null) {

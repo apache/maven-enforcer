@@ -28,8 +28,11 @@ import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.enforcer.rules.utils.EnforcerArtifactStubFactory;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Build;
+import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginManagement;
+import org.apache.maven.model.ReportPlugin;
+import org.apache.maven.model.Reporting;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +56,7 @@ class TestRequireSameVersions {
     @BeforeEach
     void setup() {
         project = mock(MavenProject.class);
+        when(project.getModel()).thenReturn(new Model());
         rule = new RequireSameVersions(project, mock(MavenSession.class));
     }
 
@@ -417,7 +421,6 @@ class TestRequireSameVersions {
         when(project.getPluginArtifacts()).thenReturn(new HashSet<>(Arrays.asList(surefire, failsafe)));
         when(project.getReportArtifacts()).thenReturn(Collections.singleton(surefireReport));
 
-        when(project.getReportPlugins()).thenReturn(Collections.emptyList());
         when(project.getBuild()).thenReturn(new Build());
 
         assertThatThrownBy(rule::execute)
@@ -455,6 +458,47 @@ class TestRequireSameVersions {
                 .isInstanceOf(EnforcerRuleException.class)
                 .hasMessageContaining("org.acme:acme-dependency")
                 .hasMessageContaining("org.acme:acme-build-plugin");
+    }
+
+    @Test
+    void testReportPluginUsesVersionFromReportingSection() throws Exception {
+        assertThatCode(() -> executeWithReportingVersion("3.5.3")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void testReportPluginWithDifferentVersionInReportingSectionFails() {
+        assertThatThrownBy(() -> executeWithReportingVersion("3.6.0"))
+                .isInstanceOf(EnforcerRuleException.class)
+                .hasMessageContaining("maven-surefire-report-plugin");
+    }
+
+    private void executeWithReportingVersion(String reportingVersion) throws Exception {
+        Artifact buildPlugin =
+                ARTIFACT_FACTORY.createArtifact("org.apache.maven.plugins", "maven-surefire-plugin", "3.5.3");
+        Artifact reportPlugin =
+                ARTIFACT_FACTORY.createArtifact("org.apache.maven.plugins", "maven-surefire-report-plugin", "RELEASE");
+
+        rule.addBuildPlugin(extractGaString(buildPlugin));
+        rule.addReportPlugin(extractGaString(reportPlugin));
+
+        when(project.getArtifacts()).thenReturn(new HashSet<>());
+        when(project.getPluginArtifacts()).thenReturn(new HashSet<>(Collections.singleton(buildPlugin)));
+        when(project.getReportArtifacts()).thenReturn(new HashSet<>(Collections.singleton(reportPlugin)));
+
+        ReportPlugin reportingPlugin = new ReportPlugin();
+        reportingPlugin.setGroupId("org.apache.maven.plugins");
+        reportingPlugin.setArtifactId("maven-surefire-report-plugin");
+        reportingPlugin.setVersion(reportingVersion);
+
+        Reporting reporting = new Reporting();
+        reporting.addPlugin(reportingPlugin);
+
+        Model model = new Model();
+        model.setReporting(reporting);
+        when(project.getModel()).thenReturn(model);
+        when(project.getBuild()).thenReturn(new Build());
+
+        rule.execute();
     }
 
     private static Artifact constructArtifact(String artifactId, String version) throws IOException {
