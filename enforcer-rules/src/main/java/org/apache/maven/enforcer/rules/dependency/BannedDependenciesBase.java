@@ -89,7 +89,7 @@ abstract class BannedDependenciesBase extends AbstractStandardEnforcerRule {
     public void execute() throws EnforcerRuleException {
 
         if (!searchTransitive) {
-            String result = session.getCurrentProject().getDependencyArtifacts().stream()
+            String result = ArtifactUtils.getDirectDependencyArtifacts(session.getCurrentProject()).stream()
                     .filter(a -> !(ignoreOptionals && a.isOptional()))
                     .filter(a -> !validate(a))
                     .collect(
