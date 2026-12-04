@@ -66,7 +66,9 @@ class BannedDependenciesTest {
     @Test
     void excludesDoNotUseTransitiveDependenciesNullSafe() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(ARTIFACT_STUB_FACTORY.getTypedArtifacts());
+        Set<Artifact> artifacts = ARTIFACT_STUB_FACTORY.getTypedArtifacts();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setExcludes(Collections.singletonList("g:b:*:*:compile:*"));
@@ -79,7 +81,9 @@ class BannedDependenciesTest {
     @Test
     void excludesDoNotUseTransitiveDependencies() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(ARTIFACT_STUB_FACTORY.getScopedArtifacts());
+        Set<Artifact> artifacts = ARTIFACT_STUB_FACTORY.getScopedArtifacts();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setExcludes(Collections.singletonList("*"));
@@ -96,7 +100,9 @@ class BannedDependenciesTest {
     @Test
     void excludesAndIncludesDoNotUseTransitiveDependencies() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(ARTIFACT_STUB_FACTORY.getScopedArtifacts());
+        Set<Artifact> artifacts = ARTIFACT_STUB_FACTORY.getScopedArtifacts();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setExcludes(Collections.singletonList("*"));
@@ -213,7 +219,9 @@ class BannedDependenciesTest {
     @Test
     void optionalDependencyIsCheckedByDefaultDoNotUseTransitiveDependencies() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(getArtifactsWithOptional());
+        Set<Artifact> artifacts = getArtifactsWithOptional();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setExcludes(Collections.singletonList("g:optional"));
@@ -226,7 +234,9 @@ class BannedDependenciesTest {
     @Test
     void ignoreOptionalsDoNotUseTransitiveDependencies() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(getArtifactsWithOptional());
+        Set<Artifact> artifacts = getArtifactsWithOptional();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setIgnoreOptionals(true);
@@ -238,7 +248,9 @@ class BannedDependenciesTest {
     @Test
     void ignoreOptionalsStillChecksNonOptionalDoNotUseTransitiveDependencies() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(getArtifactsWithOptional());
+        Set<Artifact> artifacts = getArtifactsWithOptional();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
 
         rule.setSearchTransitive(false);
         rule.setIgnoreOptionals(true);
