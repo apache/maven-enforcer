@@ -19,6 +19,8 @@
 package org.apache.maven.enforcer.rules.utils;
 
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -29,6 +31,7 @@ import org.apache.maven.RepositoryUtils;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
+import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
 
@@ -62,6 +65,38 @@ public final class ArtifactUtils {
         ofNullable(dependency.getScope()).ifPresent(artifact::setScope);
         artifact.setOptional(dependency.isOptional());
         return artifact;
+    }
+
+    /**
+     * Returns the resolved artifacts of the direct dependencies of the project, in the order of
+     * {@link MavenProject#getArtifacts()}. Replaces the deprecated {@code MavenProject.getDependencyArtifacts()}.
+     *
+     * @param project the project whose direct dependencies are wanted
+     * @return resolved artifacts whose groupId, artifactId, type and classifier match a declared dependency
+     */
+    public static Set<Artifact> getDirectDependencyArtifacts(MavenProject project) {
+        Set<String> directKeys = new HashSet<>();
+        for (org.apache.maven.model.Dependency dependency : project.getDependencies()) {
+            directKeys.add(directDependencyKey(
+                    dependency.getGroupId(),
+                    dependency.getArtifactId(),
+                    dependency.getType(),
+                    dependency.getClassifier()));
+        }
+        Set<Artifact> result = new LinkedHashSet<>();
+        for (Artifact artifact : project.getArtifacts()) {
+            if (directKeys.contains(directDependencyKey(
+                    artifact.getGroupId(), artifact.getArtifactId(), artifact.getType(), artifact.getClassifier()))) {
+                result.add(artifact);
+            }
+        }
+        return result;
+    }
+
+    // An empty classifier counts as none on both sides: Dependency.getManagementKey() would keep a trailing ':'.
+    private static String directDependencyKey(String groupId, String artifactId, String type, String classifier) {
+        String key = groupId + ":" + artifactId + ":" + type;
+        return classifier == null || classifier.isEmpty() ? key : key + ":" + classifier;
     }
 
     /**

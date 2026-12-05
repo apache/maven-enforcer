@@ -233,7 +233,7 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
 
         List<Dependency> dependencies = null;
         if (!searchTransitive) {
-            dependencies = session.getCurrentProject().getDependencyArtifacts().stream()
+            dependencies = ArtifactUtils.getDirectDependencyArtifacts(session.getCurrentProject()).stream()
                     .map(ma -> new Dependency(RepositoryUtils.toArtifact(ma), ma.getScope(), ma.isOptional()))
                     .collect(Collectors.toList());
         } else {

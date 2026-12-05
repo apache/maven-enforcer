@@ -18,13 +18,16 @@
  */
 package org.apache.maven.enforcer.rules.utils;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.artifact.versioning.VersionRange;
+import org.apache.maven.model.Dependency;
 
 /**
  * Builds detached {@link Artifact} stubs for rule tests. No file is created and none is attached; a test that
@@ -72,6 +75,24 @@ public class EnforcerArtifactStubFactory {
         set.add(createArtifact("g", "d", "1.0", Artifact.SCOPE_COMPILE, "zip", null));
         set.add(createArtifact("g", "e", "1.0", Artifact.SCOPE_COMPILE, "rar", null));
         return set;
+    }
+
+    /**
+     * @return one declared dependency per artifact, with the same coordinates, type and classifier, for stubbing
+     *         {@code MavenProject.getDependencies()} next to {@code MavenProject.getArtifacts()}
+     */
+    public List<Dependency> toDependencies(Set<Artifact> artifacts) {
+        List<Dependency> dependencies = new ArrayList<>();
+        for (Artifact artifact : artifacts) {
+            Dependency dependency = new Dependency();
+            dependency.setGroupId(artifact.getGroupId());
+            dependency.setArtifactId(artifact.getArtifactId());
+            dependency.setVersion(artifact.getVersion());
+            dependency.setType(artifact.getType());
+            dependency.setClassifier(artifact.getClassifier());
+            dependencies.add(dependency);
+        }
+        return dependencies;
     }
 
     /**

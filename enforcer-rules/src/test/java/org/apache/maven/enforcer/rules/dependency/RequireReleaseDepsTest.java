@@ -20,7 +20,9 @@ package org.apache.maven.enforcer.rules.dependency;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Set;
 
+import org.apache.maven.artifact.Artifact;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.enforcer.rules.utils.DependencyNodeBuilder;
 import org.apache.maven.enforcer.rules.utils.EnforcerArtifactStubFactory;
@@ -66,7 +68,9 @@ class RequireReleaseDepsTest {
     @Test
     void testSearchNonTransitive() throws Exception {
         when(session.getCurrentProject()).thenReturn(project);
-        when(project.getDependencyArtifacts()).thenReturn(ARTIFACT_STUB_FACTORY.getScopedArtifacts());
+        Set<Artifact> artifacts = ARTIFACT_STUB_FACTORY.getScopedArtifacts();
+        when(project.getArtifacts()).thenReturn(artifacts);
+        when(project.getDependencies()).thenReturn(ARTIFACT_STUB_FACTORY.toDependencies(artifacts));
         rule.setSearchTransitive(false);
 
         assertThatCode(rule::execute).doesNotThrowAnyException();
