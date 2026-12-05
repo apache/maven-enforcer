@@ -77,18 +77,26 @@ public final class ArtifactUtils {
     public static Set<Artifact> getDirectDependencyArtifacts(MavenProject project) {
         Set<String> directKeys = new HashSet<>();
         for (org.apache.maven.model.Dependency dependency : project.getDependencies()) {
-            directKeys.add(dependency.getManagementKey());
+            directKeys.add(directDependencyKey(
+                    dependency.getGroupId(),
+                    dependency.getArtifactId(),
+                    dependency.getType(),
+                    dependency.getClassifier()));
         }
         Set<Artifact> result = new LinkedHashSet<>();
         for (Artifact artifact : project.getArtifacts()) {
-            String classifier = artifact.getClassifier();
-            String key = artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getType()
-                    + (classifier != null && !classifier.isEmpty() ? ":" + classifier : "");
-            if (directKeys.contains(key)) {
+            if (directKeys.contains(directDependencyKey(
+                    artifact.getGroupId(), artifact.getArtifactId(), artifact.getType(), artifact.getClassifier()))) {
                 result.add(artifact);
             }
         }
         return result;
+    }
+
+    // An empty classifier counts as none on both sides: Dependency.getManagementKey() would keep a trailing ':'.
+    private static String directDependencyKey(String groupId, String artifactId, String type, String classifier) {
+        String key = groupId + ":" + artifactId + ":" + type;
+        return classifier == null || classifier.isEmpty() ? key : key + ":" + classifier;
     }
 
     /**
