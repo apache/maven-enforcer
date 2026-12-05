@@ -25,6 +25,8 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,6 +43,7 @@ import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.maven.RepositoryUtils;
 import org.apache.maven.enforcer.rule.api.EnforcerLogger;
@@ -59,7 +62,9 @@ import org.eclipse.sisu.Priority;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Enforcer rule that will check the bytecode version of each class of each dependency.
+ * Enforcer rule that will check the bytecode version of each class of each dependency. A dependency is either a
+ * {@code .jar} file or, for a module of the current reactor, the directory holding its classes, for example
+ * {@code target/classes}. In a reactor the rule must run after the {@code compile} phase to see such classes.
  *
  * @see <a href="http://en.wikipedia.org/wiki/Java_class_file#General_layout">Java class file general layout</a>
  * @since 3.6.3
@@ -73,6 +78,12 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
     private static final String[] DEFAULT_CLASSES_IGNORE_BEFORE_JDK_9 = {"module-info"};
 
     private static final Pattern MULTI_RELEASE = Pattern.compile("META-INF/versions/(\\d+)/.*");
+
+    /**
+     * A {@code META-INF/versions/N/} segment below some other directory. A Multi-Release JAR only looks for it at the
+     * root, so such an entry names a package that can never be loaded.
+     */
+    private static final Pattern NESTED_MULTI_RELEASE = Pattern.compile(".+/META-INF/versions/\\d+/.*");
 
     private static final Map<String, Integer> JDK_TO_MAJOR_VERSION_NUMBER_MAPPING = new LinkedHashMap<>();
 
@@ -314,7 +325,7 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
             // which packaging type is pom.
             return null;
         }
-        if (!f.getName().endsWith(".jar")) {
+        if (!f.isDirectory() && !f.getName().endsWith(".jar")) {
             return null;
         }
         // check did we do this already?
@@ -339,11 +350,11 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
     }
 
     /**
-     * Input is Dependency file, and it may have been inspected already, but, in multi-module environment the configuration
+     * Input is Dependency file or classes directory, and it may have been inspected already, but, in multi-module environment the configuration
      * may be different. Hence, we create a "key" out of config and dependency path, and if already inspected, we
      * skip on doing same job over and over again.
      */
-    private static final class ChecksOptions {
+    static final class ChecksOptions {
         private final String id;
         private final File file;
         private final List<String> ignorableClasses;
@@ -351,7 +362,7 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
         private final int maxJavaMinorVersionNumber;
         private final boolean strict;
 
-        private ChecksOptions(
+        ChecksOptions(
                 String id,
                 File file,
                 List<String> ignorableClasses,
@@ -427,70 +438,32 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
         return result.toString();
     }
 
-    private static String performCheck(EnforcerLogger log, ChecksOptions options) throws EnforcerRuleException {
-        Predicate<String> ignorableClasses = null;
+    /**
+     * Visible for testing.
+     */
+    static String performCheck(EnforcerLogger log, ChecksOptions options) throws EnforcerRuleException {
+        Predicate<String> ignorableClasses = s -> false;
         for (String ignorableClass : options.ignorableClasses) {
             Pattern pattern = Pattern.compile(asRegex(ignorableClass.replace('.', '/')));
-            Predicate<String> p = s -> pattern.matcher(s).matches();
-            if (ignorableClasses == null) {
-                ignorableClasses = p;
-            } else {
-                ignorableClasses = ignorableClasses.or(p);
-            }
+            ignorableClasses = ignorableClasses.or(s -> pattern.matcher(s).matches());
+        }
+        if (options.file.isDirectory()) {
+            return performDirectoryCheck(log, options, ignorableClasses);
         }
         try (JarFile jarFile = new JarFile(options.file)) {
             log.debug(options.file.getName() + " => " + options.file.getPath());
-            byte[] magicAndClassFileVersion = new byte[8];
             for (Enumeration<JarEntry> e = jarFile.entries(); e.hasMoreElements(); ) {
                 JarEntry entry = e.nextElement();
-                if (!entry.isDirectory() && entry.getName().endsWith(".class")) {
-                    if (ignorableClasses != null && ignorableClasses.test(entry.getName())) {
-                        continue;
-                    }
-
+                if (!entry.isDirectory()
+                        && entry.getName().endsWith(".class")
+                        && !ignorableClasses.test(entry.getName())) {
+                    byte[] header;
                     try (InputStream is = jarFile.getInputStream(entry)) {
-                        int total = magicAndClassFileVersion.length;
-                        while (total > 0) {
-                            int read =
-                                    is.read(magicAndClassFileVersion, magicAndClassFileVersion.length - total, total);
-                            if (read == -1) {
-                                throw new EOFException(options.file.toString());
-                            }
-                            total -= read;
-                        }
+                        header = readClassFileHeader(is, options.file);
                     }
-
-                    int minor = (magicAndClassFileVersion[4] << 8) + magicAndClassFileVersion[5];
-                    int major = (magicAndClassFileVersion[6] << 8) + magicAndClassFileVersion[7];
-
-                    // Assuming regex match is more expensive, verify bytecode versions first
-
-                    if ((major > options.maxJavaMajorVersionNumber)
-                            || (major == options.maxJavaMajorVersionNumber
-                                    && minor > options.maxJavaMinorVersionNumber)) {
-
-                        Matcher matcher = MULTI_RELEASE.matcher(entry.getName());
-
-                        if (!options.strict && matcher.matches()) {
-                            Integer maxExpectedMajor = decodeMajorVersion(matcher.group(1));
-
-                            if (maxExpectedMajor == null) {
-                                log.warn("Unknown bytecodeVersion for " + options.id
-                                        + " : " + entry.getName() + ": got " + maxExpectedMajor
-                                        + " class-file-version");
-                            } else if (major > maxExpectedMajor) {
-                                log.warn("Invalid bytecodeVersion for " + options.id
-                                        + " : " + entry.getName() + ": expected lower or equal to " + maxExpectedMajor
-                                        + ", but was " + major);
-                            }
-                        } else {
-                            return "Restricted to "
-                                    + renderVersion(
-                                            options.maxJavaMajorVersionNumber, options.maxJavaMinorVersionNumber)
-                                    + " yet " + options.id + " contains " + entry.getName()
-                                    + " targeted to "
-                                    + renderVersion(major, minor);
-                        }
+                    String problem = checkClassFileVersion(log, options, entry.getName(), header);
+                    if (problem != null) {
+                        return problem;
                     }
                 }
             }
@@ -498,6 +471,99 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
             throw new EnforcerRuleException("IOException while reading " + options.file, e);
         } catch (IllegalArgumentException e) {
             throw new EnforcerRuleException("Error while reading " + options.file, e);
+        }
+        return null;
+    }
+
+    /**
+     * Scans the {@code .class} files below a directory dependency, for example {@code target/classes} of a module
+     * of the current reactor.
+     */
+    private static String performDirectoryCheck(
+            EnforcerLogger log, ChecksOptions options, Predicate<String> ignorableClasses)
+            throws EnforcerRuleException {
+        log.debug(options.file.getName() + " => " + options.file.getPath());
+        Path root = options.file.toPath();
+        List<Path> classFiles;
+        try (Stream<Path> paths = Files.walk(root)) {
+            classFiles = paths.filter(p -> p.getFileName().toString().endsWith(".class") && Files.isRegularFile(p))
+                    .sorted()
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new EnforcerRuleException("IOException while reading " + options.file, e);
+        }
+        for (Path classFile : classFiles) {
+            StringBuilder name = new StringBuilder();
+            for (Path segment : root.relativize(classFile)) {
+                if (name.length() > 0) {
+                    name.append('/');
+                }
+                name.append(segment);
+            }
+            if (ignorableClasses.test(name.toString())) {
+                continue;
+            }
+            try (InputStream is = Files.newInputStream(classFile)) {
+                String problem = checkClassFileVersion(
+                        log, options, name.toString(), readClassFileHeader(is, classFile.toFile()));
+                if (problem != null) {
+                    return problem;
+                }
+            } catch (IOException e) {
+                throw new EnforcerRuleException("IOException while reading " + classFile, e);
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readClassFileHeader(InputStream is, File source) throws IOException {
+        byte[] magicAndClassFileVersion = new byte[8];
+        int total = magicAndClassFileVersion.length;
+        while (total > 0) {
+            int read = is.read(magicAndClassFileVersion, magicAndClassFileVersion.length - total, total);
+            if (read == -1) {
+                throw new EOFException(source.toString());
+            }
+            total -= read;
+        }
+        return magicAndClassFileVersion;
+    }
+
+    private static String checkClassFileVersion(
+            EnforcerLogger log, ChecksOptions options, String entryName, byte[] magicAndClassFileVersion) {
+        int minor = (magicAndClassFileVersion[4] << 8) + magicAndClassFileVersion[5];
+        int major = (magicAndClassFileVersion[6] << 8) + magicAndClassFileVersion[7];
+
+        // Assuming regex match is more expensive, verify bytecode versions first
+
+        if ((major > options.maxJavaMajorVersionNumber)
+                || (major == options.maxJavaMajorVersionNumber && minor > options.maxJavaMinorVersionNumber)) {
+
+            Matcher matcher = MULTI_RELEASE.matcher(entryName);
+
+            if (!options.strict && matcher.matches()) {
+                Integer maxExpectedMajor = decodeMajorVersion(matcher.group(1));
+
+                if (maxExpectedMajor == null) {
+                    log.warn("Unknown bytecodeVersion for " + options.id
+                            + " : " + entryName + ": got " + maxExpectedMajor
+                            + " class-file-version");
+                } else if (major > maxExpectedMajor) {
+                    log.warn("Invalid bytecodeVersion for " + options.id
+                            + " : " + entryName + ": expected lower or equal to " + maxExpectedMajor
+                            + ", but was " + major);
+                }
+            } else if (!options.strict
+                    && NESTED_MULTI_RELEASE.matcher(entryName).matches()) {
+                log.debug("Skipping " + entryName + " of " + options.id
+                        + ": a nested META-INF/versions entry is never loaded");
+            } else {
+                return "Restricted to "
+                        + renderVersion(options.maxJavaMajorVersionNumber, options.maxJavaMinorVersionNumber)
+                        + " yet " + options.id + " contains " + entryName
+                        + " targeted to "
+                        + renderVersion(major, minor);
+            }
         }
         return null;
     }
