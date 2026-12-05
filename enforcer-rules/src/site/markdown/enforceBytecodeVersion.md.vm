@@ -28,6 +28,8 @@ under the License.
 
 This rule checks the dependencies transitively and fails if any class of any dependency is having its bytecode version higher than the one specified.
 
+A dependency on another module of the same build that has not been packaged yet, as in `mvn test`, is checked through its classes directory, for example `target/classes`. The rule must then run after the `compile` phase of that module.
+
 The following parameters are supported by this rule:
 
 - **maxJdkVersion** - the maximum target jdk version (e.g. 8, 11, 17, 21...)
@@ -39,7 +41,7 @@ The following parameters are supported by this rule:
 - **ignoredScopes** - a list of scopes (e.g. test, provided) to ignore when scanning artifacts
 - **ignoreOptionals** - a boolean, if `true` all dependencies which have `<optional>true</optional`&gt; are ignored.
 - **searchTransitive** - a boolean, specify if transitive dependencies should be searched (default) or only look at direct dependencies.
-- **strict** - a boolean, if `true` process module-info and Multi-Release JAR classes
+- **strict** - a boolean, if `true` process module-info and Multi-Release JAR classes, including `META-INF/versions/N/` entries nested below another directory, which a Multi-Release JAR never loads
 - **processOncePerSession** - a boolean (by default **true**), optimize and process same JAR only once per session
 # Note Sample Plugin Configuration:
 
