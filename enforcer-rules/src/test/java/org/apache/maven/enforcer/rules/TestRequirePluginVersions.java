@@ -24,16 +24,23 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.apache.maven.artifact.factory.ArtifactFactory;
 import org.apache.maven.enforcer.rule.api.EnforcerLogger;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleError;
+import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.enforcer.rules.utils.EnforcerRuleUtils;
 import org.apache.maven.enforcer.rules.utils.ExpressionEvaluator;
 import org.apache.maven.enforcer.rules.utils.PluginWrapper;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.lifecycle.DefaultLifecycles;
+import org.apache.maven.lifecycle.Lifecycle;
+import org.apache.maven.lifecycle.mapping.LifecycleMapping;
+import org.apache.maven.model.Build;
 import org.apache.maven.model.BuildBase;
+import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.Profile;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -45,19 +52,25 @@ import org.eclipse.aether.RepositorySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /**
@@ -104,6 +117,55 @@ class TestRequirePluginVersions {
     @BeforeEach
     void setup() {
         rule.setLog(Mockito.mock(EnforcerLogger.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("originalPluginVersions")
+    void checksVersionFromOriginalModel(String originalVersion, boolean fromPom, boolean accepted) throws Exception {
+        Plugin originalPlugin = new Plugin();
+        originalPlugin.setGroupId("example");
+        originalPlugin.setArtifactId("versioning-extension");
+        originalPlugin.setVersion(originalVersion);
+        if (fromPom) {
+            originalPlugin.setLocation("artifactId", new InputLocation(2, 4));
+        }
+        Model original = new Model();
+        original.setBuild(new Build());
+        original.getBuild().addPlugin(originalPlugin);
+
+        Plugin effectivePlugin = originalPlugin.clone();
+        effectivePlugin.setVersion("9.3.1");
+        Model effective = new Model();
+        effective.setBuild(new Build());
+        effective.getBuild().addPlugin(effectivePlugin);
+        when(project.getOriginalModel()).thenReturn(original);
+        when(project.getModel()).thenReturn(effective);
+        when(project.getBuildPlugins()).thenReturn(effective.getBuild().getPlugins());
+        when(project.getPackaging()).thenReturn("jar");
+        when(utils.resolvePlugins(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Lifecycle clean = new Lifecycle("clean", Collections.singletonList("clean"), Collections.emptyMap());
+        LifecycleMapping mapping = Mockito.mock(LifecycleMapping.class);
+        when(defaultLifeCycles.getLifeCycles()).thenReturn(Collections.singletonList(clean));
+        when(container.lookup(LifecycleMapping.class, "jar")).thenReturn(mapping);
+        when(mapping.getPhases("clean")).thenReturn(Collections.emptyMap());
+        lenient().when(evaluator.evaluate(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        if (accepted) {
+            assertDoesNotThrow(rule::execute);
+        } else {
+            EnforcerRuleException error = assertThrows(EnforcerRuleException.class, rule::execute);
+            assertTrue(error.getMessage().contains("example:versioning-extension"));
+        }
+    }
+
+    static Stream<Arguments> originalPluginVersions() {
+        return Stream.of(
+                Arguments.of("9.3.1", false, true),
+                Arguments.of(null, false, false),
+                Arguments.of(null, true, false),
+                Arguments.of("9.3.1", true, false),
+                Arguments.of("9.3.1-SNAPSHOT", false, false));
     }
 
     /**
