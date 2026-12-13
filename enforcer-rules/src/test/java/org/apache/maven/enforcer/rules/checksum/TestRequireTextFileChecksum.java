@@ -18,10 +18,10 @@
  */
 package org.apache.maven.enforcer.rules.checksum;
 
-import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Properties;
 
 import org.apache.maven.enforcer.rule.api.EnforcerLogger;
@@ -54,7 +54,7 @@ class TestRequireTextFileChecksum {
     private RequireTextFileChecksum rule;
 
     @TempDir
-    private File temporaryFolder;
+    private Path temporaryFolder;
 
     @BeforeEach
     void setup() {
@@ -63,10 +63,10 @@ class TestRequireTextFileChecksum {
 
     @Test
     void testFileChecksumMd5NormalizedFromUnixToWindows() throws Exception {
-        File f = File.createTempFile("junit", null, temporaryFolder);
-        Files.write(f.toPath(), "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
+        Path path = Files.createTempFile(temporaryFolder, "junit", null);
+        Files.write(path, "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
 
-        rule.setFile(f);
+        rule.setFile(path.toFile());
         rule.setChecksum("c6242222cf6ccdb15a43e0e5b1a08810");
         rule.setType("md5");
         rule.setNormalizeLineSeparatorTo(LineSeparator.WINDOWS);
@@ -77,10 +77,10 @@ class TestRequireTextFileChecksum {
 
     @Test
     void testFileChecksumMd5NormalizedFromWindowsToWindows() throws Exception {
-        File f = File.createTempFile("junit", null, temporaryFolder);
-        Files.write(f.toPath(), "line1\r\nline2\r\n".getBytes(StandardCharsets.UTF_8));
+        Path path = Files.createTempFile(temporaryFolder, "junit", null);
+        Files.write(path, "line1\r\nline2\r\n".getBytes(StandardCharsets.UTF_8));
 
-        rule.setFile(f);
+        rule.setFile(path.toFile());
         rule.setChecksum("c6242222cf6ccdb15a43e0e5b1a08810");
         rule.setType("md5");
         rule.setNormalizeLineSeparatorTo(LineSeparator.WINDOWS);
@@ -91,10 +91,10 @@ class TestRequireTextFileChecksum {
 
     @Test
     void testFileChecksumMd5NormalizedFromWindowsToUnix() throws Exception {
-        File f = File.createTempFile("junit", null, temporaryFolder);
-        Files.write(f.toPath(), "line1\r\nline2\r\n".getBytes(StandardCharsets.UTF_8));
+        Path path = Files.createTempFile(temporaryFolder, "junit", null);
+        Files.write(path, "line1\r\nline2\r\n".getBytes(StandardCharsets.UTF_8));
 
-        rule.setFile(f);
+        rule.setFile(path.toFile());
         rule.setChecksum("4fcc82a88ee38e0aa16c17f512c685c9");
         rule.setType("md5");
         rule.setNormalizeLineSeparatorTo(LineSeparator.UNIX);
@@ -105,10 +105,10 @@ class TestRequireTextFileChecksum {
 
     @Test
     void testFileChecksumMd5NormalizedFromUnixToUnix() throws Exception {
-        File f = File.createTempFile("junit", null, temporaryFolder);
-        Files.write(f.toPath(), "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
+        Path path = Files.createTempFile(temporaryFolder, "junit", null);
+        Files.write(path, "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
 
-        rule.setFile(f);
+        rule.setFile(path.toFile());
         rule.setChecksum("4fcc82a88ee38e0aa16c17f512c685c9");
         rule.setType("md5");
         rule.setNormalizeLineSeparatorTo(LineSeparator.UNIX);
@@ -119,12 +119,12 @@ class TestRequireTextFileChecksum {
 
     @Test
     void testFileChecksumMd5NormalizedWithMissingFileCharsetParameter() throws Exception {
-        File f = File.createTempFile("junit", null, temporaryFolder);
-        Files.write(f.toPath(), "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
+        Path path = Files.createTempFile(temporaryFolder, "junit", null);
+        Files.write(path, "line1\nline2\n".getBytes(StandardCharsets.UTF_8));
 
         when(project.getProperties()).thenReturn(new Properties());
 
-        rule.setFile(f);
+        rule.setFile(path.toFile());
         rule.setChecksum("4fcc82a88ee38e0aa16c17f512c685c9");
         rule.setType("md5");
         rule.setNormalizeLineSeparatorTo(LineSeparator.UNIX);
