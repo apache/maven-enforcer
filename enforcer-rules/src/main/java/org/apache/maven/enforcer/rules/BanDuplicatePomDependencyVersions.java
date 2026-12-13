@@ -21,8 +21,9 @@ package org.apache.maven.enforcer.rules;
 import javax.inject.Inject;
 import javax.inject.Named;
 
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -63,7 +64,7 @@ public final class BanDuplicatePomDependencyVersions extends AbstractStandardEnf
         // re-read model, because M3 uses optimized model
         MavenXpp3Reader modelReader = new MavenXpp3Reader();
 
-        try (FileInputStream pomInputStream = new FileInputStream(project.getFile())) {
+        try (InputStream pomInputStream = Files.newInputStream(project.getFile().toPath())) {
             Model model = modelReader.read(pomInputStream, false);
             maven2Validation(model);
         } catch (IOException | XmlPullParserException e) {

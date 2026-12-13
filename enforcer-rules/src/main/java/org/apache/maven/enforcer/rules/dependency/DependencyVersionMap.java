@@ -158,7 +158,7 @@ class DependencyVersionMap implements DependencyVisitor, ParentNodeProvider {
         for (String pattern : patterns) {
             String[] subStrings = pattern.split(":");
             subStrings = StringUtils.stripAll(subStrings);
-            String formattedPattern = StringUtils.join(subStrings, ":");
+            String formattedPattern = String.join(":", subStrings);
             formattedPatterns.add(formattedPattern);
         }
         return formattedPatterns;
