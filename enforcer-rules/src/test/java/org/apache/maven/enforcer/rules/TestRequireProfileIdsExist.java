@@ -24,6 +24,7 @@ import java.util.Collections;
 import org.apache.maven.enforcer.rule.api.EnforcerLogger;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Model;
 import org.apache.maven.project.MavenProject;
 import org.apache.maven.project.ProjectBuildingRequest;
 import org.apache.maven.settings.Settings;
@@ -62,7 +63,7 @@ class TestRequireProfileIdsExist {
         when(session.getProjectBuildingRequest()).thenReturn(buildingRequest);
 
         MavenProject project = mock(MavenProject.class);
-        when(project.getModel()).thenReturn(mock(org.apache.maven.model.Model.class));
+        when(project.getModel()).thenReturn(mock(Model.class));
         when(session.getProjects()).thenReturn(Collections.singletonList(project));
 
         Settings settings = mock(Settings.class);

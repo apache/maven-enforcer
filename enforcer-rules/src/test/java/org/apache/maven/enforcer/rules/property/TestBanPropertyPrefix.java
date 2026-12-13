@@ -24,6 +24,7 @@ import java.util.Properties;
 
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.project.MavenProject;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -148,7 +149,7 @@ class TestBanPropertyPrefix {
         assertThat(rule.getCacheId()).isNull();
     }
 
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void setUp() {
         properties = new Properties();
         rule = new BanPropertyPrefix(project);
