@@ -27,7 +27,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -198,8 +200,8 @@ public abstract class AbstractModuleInfoRule extends AbstractStandardEnforcerRul
                     Matcher matcher = VERSIONED_MODULE_INFO.matcher(candidate.getName());
                     return matcher.matches() ? new Object[] {Integer.valueOf(matcher.group(1)), candidate} : null;
                 })
-                .filter(java.util.Objects::nonNull)
-                .max(java.util.Comparator.comparingInt(pair -> (Integer) pair[0]))
+                .filter(Objects::nonNull)
+                .max(Comparator.comparingInt(pair -> (Integer) pair[0]))
                 .map(pair -> (JarEntry) pair[1])
                 .orElse(null);
     }

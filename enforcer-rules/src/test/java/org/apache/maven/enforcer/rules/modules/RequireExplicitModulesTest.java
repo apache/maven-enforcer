@@ -20,6 +20,7 @@ package org.apache.maven.enforcer.rules.modules;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -212,7 +213,7 @@ class RequireExplicitModulesTest {
         File jar = new File(artifactDirectory, "artifact.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             out.putNextEntry(new JarEntry("module-info.class"));
-            out.write("not a class file".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write("not a class file".getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
         }
         Artifact artifact = mock(Artifact.class);
