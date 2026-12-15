@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
@@ -90,7 +91,7 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
 
     /**
      * Sets dependencies to exclude.
-     * @param excludes a list of {@code groupId:artifactId} names
+     * @param excludes a list of {@code groupId[:artifactId]} patterns
      */
     public void setExcludes(List<String> excludes) {
         this.excludes = excludes;
@@ -99,7 +100,7 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
     /**
      * Sets dependencies to include.
      *
-     * @param includes a list of {@code groupId:artifactId} names
+     * @param includes a list of {@code groupId[:artifactId]} patterns
      */
     public void setIncludes(List<String> includes) {
         this.includes = includes;
@@ -126,11 +127,12 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
     }
 
     private List<String> buildErrorMessages(List<List<DependencyNode>> conflicts) {
+        Predicate<Artifact> shouldExclude = ArtifactUtils.prepareDependencyArtifactMatcher(excludes);
         List<String> errorMessages = new ArrayList<>(conflicts.size());
         for (List<DependencyNode> conflict : conflicts) {
-            org.eclipse.aether.artifact.Artifact artifact = conflict.get(0).getArtifact();
+            Artifact artifact = ArtifactUtils.toArtifact(conflict.get(0));
             String groupArt = artifact.getGroupId() + ":" + artifact.getArtifactId();
-            if (excludes != null && excludes.contains(groupArt)) {
+            if (shouldExclude.test(artifact)) {
                 getLog().info("Ignoring requireUpperBoundDeps in " + groupArt);
             } else {
                 errorMessages.add(buildErrorMessage(conflict));
@@ -281,7 +283,7 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
         private final ParentsVisitor parentsVisitor = new ParentsVisitor();
         private boolean uniqueVersions;
         private List<String> excludedScopes = Collections.emptyList();
-        private List<String> includes = null;
+        private Predicate<Artifact> shouldInclude = null;
 
         public RequireUpperBoundDepsVisitor setUniqueVersions(boolean uniqueVersions) {
             this.uniqueVersions = uniqueVersions;
@@ -294,7 +296,9 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
         }
 
         public RequireUpperBoundDepsVisitor setIncludes(List<String> includes) {
-            this.includes = includes;
+            this.shouldInclude = includes == null || includes.isEmpty()
+                    ? null
+                    : ArtifactUtils.prepareDependencyArtifactMatcher(includes);
             return this;
         }
 
@@ -306,7 +310,7 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
             DependencyNodeHopCountPair pair = new DependencyNodeHopCountPair(node, this);
             String key = pair.constructKey();
 
-            if (includes != null && !includes.isEmpty() && !includes.contains(key)) {
+            if (shouldInclude != null && !shouldInclude.test(ArtifactUtils.toArtifact(node))) {
                 return true;
             }
 
