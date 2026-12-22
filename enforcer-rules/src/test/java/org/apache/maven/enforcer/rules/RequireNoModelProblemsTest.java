@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,6 +57,7 @@ class RequireNoModelProblemsTest {
         assertDoesNotThrow(rule::execute);
 
         verify(logger).warn(contains("getModelProblems() is unavailable"));
+        assertTrue(rule.isSkipped());
     }
 
     private static boolean hasModelProblemsAccessor() {
@@ -73,6 +75,8 @@ class RequireNoModelProblemsTest {
                 newRule(new ModelProblemsMavenSession(Collections.emptyList()), mock(EnforcerLogger.class));
 
         assertDoesNotThrow(rule::execute);
+
+        assertFalse(rule.isSkipped());
     }
 
     @Test

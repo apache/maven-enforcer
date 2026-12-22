@@ -427,6 +427,25 @@ class TestEnforceMojo {
         assertTrue(last.isExecuted(), "Expected the rule after the skipped one to be executed.");
     }
 
+    @Test
+    void ruleThatSkippedItsCheckIsNotReportedAsPassed() throws Exception {
+        Log logSpy = setupLogSpy();
+
+        AbstractEnforcerRule skippedRule = Mockito.mock(AbstractEnforcerRule.class);
+        when(skippedRule.isSkipped()).thenReturn(true);
+        AbstractEnforcerRule passedRule = Mockito.mock(AbstractEnforcerRule.class);
+        when(ruleManager.createRules(any(), any()))
+                .thenReturn(Arrays.asList(
+                        new EnforcerRuleDesc("skippedRule", skippedRule),
+                        new EnforcerRuleDesc("passedRule", passedRule)));
+
+        mojo.execute();
+
+        verify(skippedRule).execute();
+        verify(logSpy, Mockito.never()).info(Mockito.matches("Rule 0: .* passed"));
+        verify(logSpy).info(Mockito.matches("Rule 1: .* passed"));
+    }
+
     /** A rule that always fails at {@link EnforcerLevel#WARN} level. */
     private static class WarningRule extends AbstractEnforcerRule {
 

@@ -83,4 +83,16 @@ public abstract class AbstractEnforcerRule extends AbstractEnforcerRuleBase {
      * @throws EnforcerRuleError in order to brake a build immediately
      */
     public abstract void execute() throws EnforcerRuleException;
+
+    /**
+     * Tells whether the last call of {@link #execute()} skipped the check, for example because the running Maven
+     * version does not support it. The Enforcer does not report a skipped rule as passed, the rule itself is
+     * responsible for logging why it was skipped.
+     *
+     * @return {@code true} if the check was skipped
+     * @since 3.8.1
+     */
+    public boolean isSkipped() {
+        return false;
+    }
 }
