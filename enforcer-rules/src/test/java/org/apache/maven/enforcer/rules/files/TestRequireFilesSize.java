@@ -41,6 +41,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -88,7 +89,7 @@ class TestRequireFilesSize {
 
         EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
-        assertNotNull(e.getMessage());
+        assertEquals("(an empty filename was given and allowNulls is false)" + System.lineSeparator(), e.getMessage());
     }
 
     @Test
@@ -164,7 +165,10 @@ class TestRequireFilesSize {
 
         EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
-        assertNotNull(e.getMessage());
+        assertEquals(
+                f + " size (21) too large. Max. is 10" + System.lineSeparator() + f.getAbsolutePath()
+                        + System.lineSeparator(),
+                e.getMessage());
     }
 
     @Test
