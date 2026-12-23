@@ -74,6 +74,7 @@
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-invoker-plugin</artifactId>
             <configuration>
+              <mavenOpts>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC</mavenOpts>
               <showErrors>true</showErrors>
               <debug>true</debug>
               <projectsDirectory>src/it/projects</projectsDirectory>
