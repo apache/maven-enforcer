@@ -23,10 +23,12 @@ import javax.inject.Named;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
@@ -201,13 +203,14 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
 
     private List<MavenProject> existParentsWhichAreNotPartOfTheReactor(List<MavenProject> sortedProjects) {
         List<MavenProject> result = new ArrayList<>();
+        Set<String> reactorKeys = getReactorKeys(sortedProjects);
 
         for (MavenProject mavenProject : sortedProjects) {
             getLog().debug("Project: " + mavenProject.getId());
             if (hasParent(mavenProject)) {
                 if (!mavenProject.isExecutionRoot()) {
                     MavenProject parent = mavenProject.getParent();
-                    if (!isProjectPartOfTheReactor(parent, sortedProjects)) {
+                    if (!reactorKeys.contains(getKey(parent.getGroupId(), parent.getArtifactId()))) {
                         result.add(mavenProject);
                     }
                 }
@@ -218,39 +221,21 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
     }
 
     /**
-     * This will check of the groupId/artifactId can be found in any reactor project. The version will be ignored cause
-     * versions are checked before.
+     * The version is ignored, because versions are checked before.
      *
-     * @param project        The project which should be checked if it is contained in the sortedProjects.
-     * @param sortedProjects The list of existing projects.
-     * @return true if the project has been found within the list false otherwise.
-     */
-    private boolean isProjectPartOfTheReactor(MavenProject project, List<MavenProject> sortedProjects) {
-        return isGAPartOfTheReactor(project.getGroupId(), project.getArtifactId(), sortedProjects);
-    }
-
-    private boolean isDependencyPartOfTheReactor(Dependency dependency, List<MavenProject> sortedProjects) {
-        return isGAPartOfTheReactor(dependency.getGroupId(), dependency.getArtifactId(), sortedProjects);
-    }
-
-    /**
-     * This will check if the given <code>groupId/artifactId</code> is part of the current reactor.
-     *
-     * @param groupId        The groupId
-     * @param artifactId     The artifactId
      * @param sortedProjects The list of projects within the reactor.
-     * @return true if the groupId/artifactId is part of the reactor false otherwise.
+     * @return the <code>groupId:artifactId</code> of each project.
      */
-    private boolean isGAPartOfTheReactor(String groupId, String artifactId, List<MavenProject> sortedProjects) {
-        boolean result = false;
+    private static Set<String> getReactorKeys(List<MavenProject> sortedProjects) {
+        Set<String> keys = new HashSet<>();
         for (MavenProject mavenProject : sortedProjects) {
-            String parentId = groupId + ":" + artifactId;
-            String projectId = mavenProject.getGroupId() + ":" + mavenProject.getArtifactId();
-            if (parentId.equals(projectId)) {
-                result = true;
-            }
+            keys.add(getKey(mavenProject.getGroupId(), mavenProject.getArtifactId()));
         }
-        return result;
+        return keys;
+    }
+
+    private static String getKey(String groupId, String artifactId) {
+        return groupId + ":" + artifactId;
     }
 
     /**
@@ -317,6 +302,7 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
                 // CHECKSTYLE_ON: LineLength
             {
         Map<MavenProject, List<Dependency>> result = new HashMap<>();
+        Set<String> reactorKeys = getReactorKeys(sortedProjects);
         for (MavenProject mavenProject : sortedProjects) {
             getLog().debug("Project: " + mavenProject.getId());
 
@@ -325,7 +311,7 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
                 for (Dependency dependency : dependencies) {
                     getLog().debug(" -> Dep:" + dependency.getGroupId() + ":" + dependency.getArtifactId() + ":"
                             + dependency.getVersion());
-                    if (isDependencyPartOfTheReactor(dependency, sortedProjects)) {
+                    if (reactorKeys.contains(getKey(dependency.getGroupId(), dependency.getArtifactId()))) {
                         if (!dependency.getVersion().equals(reactorVersion)) {
                             addDep(result, mavenProject, dependency);
                         }
