@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -61,17 +62,33 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
         List<MavenProject> sortedProjects = session.getProjectDependencyGraph().getSortedProjects();
         if (sortedProjects != null && !sortedProjects.isEmpty()) {
             checkReactor(sortedProjects);
-            checkParentsInReactor(sortedProjects);
-            checkMissingParentsInReactor(sortedProjects);
-            checkParentsPartOfTheReactor(sortedProjects);
+            MavenProject root = findReactorRoot(sortedProjects);
+            checkParentsInReactor(sortedProjects, root);
+            checkMissingParentsInReactor(sortedProjects, root);
+            checkParentsPartOfTheReactor(sortedProjects, root);
             if (!isIgnoreModuleDependencies()) {
                 checkDependenciesWithinReactor(sortedProjects);
             }
         }
     }
 
-    private void checkParentsPartOfTheReactor(List<MavenProject> sortedProjects) throws EnforcerRuleException {
-        List<MavenProject> parentsWhichAreNotPartOfTheReactor = existParentsWhichAreNotPartOfTheReactor(sortedProjects);
+    private static MavenProject findReactorRoot(List<MavenProject> sortedProjects) {
+        // An aggregator can inherit from a project it builds. Parents precede their children in build order.
+        MavenProject root = null;
+        ListIterator<MavenProject> projects = sortedProjects.listIterator(sortedProjects.size());
+        while (projects.hasPrevious()) {
+            MavenProject project = projects.previous();
+            if (root == null ? project.isExecutionRoot() : project.equals(root.getParent())) {
+                root = project;
+            }
+        }
+        return root;
+    }
+
+    private void checkParentsPartOfTheReactor(List<MavenProject> sortedProjects, MavenProject root)
+            throws EnforcerRuleException {
+        List<MavenProject> parentsWhichAreNotPartOfTheReactor =
+                existParentsWhichAreNotPartOfTheReactor(sortedProjects, root);
         if (!parentsWhichAreNotPartOfTheReactor.isEmpty()) {
             StringBuilder sb = new StringBuilder().append(System.lineSeparator());
             addMessageIfExist(sb);
@@ -89,10 +106,12 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
      * Convenience method to create a user readable message.
      *
      * @param sortedProjects The list of reactor projects.
+     * @param root The project allowed to have no parent, or null for a build without the execution root.
      * @throws EnforcerRuleException In case of a violation.
      */
-    private void checkMissingParentsInReactor(List<MavenProject> sortedProjects) throws EnforcerRuleException {
-        List<MavenProject> modulesWithoutParentsInReactor = existModulesWithoutParentsInReactor(sortedProjects);
+    private void checkMissingParentsInReactor(List<MavenProject> sortedProjects, MavenProject root)
+            throws EnforcerRuleException {
+        List<MavenProject> modulesWithoutParentsInReactor = existModulesWithoutParentsInReactor(sortedProjects, root);
         if (!modulesWithoutParentsInReactor.isEmpty()) {
             StringBuilder sb = new StringBuilder().append(System.lineSeparator());
             addMessageIfExist(sb);
@@ -138,13 +157,15 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
      * Convenience method to create a user readable message.
      *
      * @param sortedProjects The list of reactor projects.
+     * @param root The project allowed to inherit from outside the reactor, if present.
      * @throws EnforcerRuleException In case of a violation.
      */
-    private void checkParentsInReactor(List<MavenProject> sortedProjects) throws EnforcerRuleException {
+    private void checkParentsInReactor(List<MavenProject> sortedProjects, MavenProject root)
+            throws EnforcerRuleException {
         // After we are sure having consistent version we can simply use the first one?
         String reactorVersion = sortedProjects.get(0).getVersion();
 
-        List<MavenProject> areParentsFromTheReactor = areParentsFromTheReactor(reactorVersion, sortedProjects);
+        List<MavenProject> areParentsFromTheReactor = areParentsFromTheReactor(reactorVersion, sortedProjects, root);
         if (!areParentsFromTheReactor.isEmpty()) {
             StringBuilder sb = new StringBuilder().append(System.lineSeparator());
             addMessageIfExist(sb);
@@ -179,13 +200,14 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
         }
     }
 
-    private List<MavenProject> areParentsFromTheReactor(String reactorVersion, List<MavenProject> sortedProjects) {
+    private List<MavenProject> areParentsFromTheReactor(
+            String reactorVersion, List<MavenProject> sortedProjects, MavenProject root) {
         List<MavenProject> result = new ArrayList<>();
 
         for (MavenProject mavenProject : sortedProjects) {
             getLog().debug("Project: " + mavenProject.getId());
             if (hasParent(mavenProject)) {
-                if (!mavenProject.isExecutionRoot()) {
+                if (mavenProject != root) {
                     MavenProject parent = mavenProject.getParent();
                     if (!reactorVersion.equals(parent.getVersion())) {
                         getLog().debug("The project: " + mavenProject.getId()
@@ -201,14 +223,15 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
         return result;
     }
 
-    private List<MavenProject> existParentsWhichAreNotPartOfTheReactor(List<MavenProject> sortedProjects) {
+    private List<MavenProject> existParentsWhichAreNotPartOfTheReactor(
+            List<MavenProject> sortedProjects, MavenProject root) {
         List<MavenProject> result = new ArrayList<>();
         Set<String> reactorKeys = getReactorKeys(sortedProjects);
 
         for (MavenProject mavenProject : sortedProjects) {
             getLog().debug("Project: " + mavenProject.getId());
             if (hasParent(mavenProject)) {
-                if (!mavenProject.isExecutionRoot()) {
+                if (mavenProject != root) {
                     MavenProject parent = mavenProject.getParent();
                     if (!reactorKeys.contains(getKey(parent.getGroupId(), parent.getArtifactId()))) {
                         result.add(mavenProject);
@@ -243,17 +266,19 @@ public final class ReactorModuleConvergence extends AbstractStandardEnforcerRule
      * method will exactly search for such cases.
      *
      * @param sortedProjects The sorted list of the reactor modules.
+     * @param root The project allowed to have no parent, if present.
      * @return The resulting list will contain the modules in the reactor which do not have a parent. The list will
      *         never null. If the list is empty no violation have happened.
      */
-    private List<MavenProject> existModulesWithoutParentsInReactor(List<MavenProject> sortedProjects) {
+    private List<MavenProject> existModulesWithoutParentsInReactor(
+            List<MavenProject> sortedProjects, MavenProject root) {
         List<MavenProject> result = new ArrayList<>();
 
         for (MavenProject mavenProject : sortedProjects) {
             getLog().debug("Project: " + mavenProject.getId());
             if (!hasParent(mavenProject)) {
                 // TODO: Should add an option to force having a parent?
-                if (mavenProject.isExecutionRoot()) {
+                if (mavenProject == root) {
                     getLog().debug("The root does not need having a parent.");
                 } else {
                     getLog().debug("The module: " + mavenProject.getId() + " has no parent.");
