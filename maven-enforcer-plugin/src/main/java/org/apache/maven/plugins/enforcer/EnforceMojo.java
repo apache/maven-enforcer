@@ -350,7 +350,9 @@ public class EnforceMojo extends AbstractMojo {
         AbstractEnforcerRule rule = (AbstractEnforcerRule) ruleDesc.getRule();
         if (ignoreCache || !ruleCache.isCached(rule)) {
             rule.execute();
-            getLog().info(String.format("Rule %d: %s passed", ruleIndex, getRuleName(ruleDesc)));
+            if (!rule.isSkipped()) {
+                getLog().info(String.format("Rule %d: %s passed", ruleIndex, getRuleName(ruleDesc)));
+            }
         }
     }
 

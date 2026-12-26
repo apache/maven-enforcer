@@ -125,7 +125,8 @@ public final class RequireFilesSize extends AbstractRequireFiles {
 
     @Override
     String getErrorMsg() {
-        return this.errorMsg;
+        // no message is set if only null files failed
+        return this.errorMsg == null ? "" : this.errorMsg + System.lineSeparator();
     }
 
     public void setMaxsize(long maxsize) {

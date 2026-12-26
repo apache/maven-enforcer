@@ -42,6 +42,8 @@ public final class RequireNoModelProblems extends AbstractStandardEnforcerRule {
 
     private final MavenSession session;
 
+    private boolean skipped;
+
     @Inject
     public RequireNoModelProblems(MavenSession session) {
         this.session = Objects.requireNonNull(session);
@@ -49,12 +51,15 @@ public final class RequireNoModelProblems extends AbstractStandardEnforcerRule {
 
     @Override
     public void execute() throws EnforcerRuleException {
+        skipped = false;
+
         Method accessor;
         try {
             accessor = session.getClass().getMethod(ACCESSOR);
         } catch (NoSuchMethodException e) {
             getLog().warn("MavenSession#getModelProblems() is unavailable; "
                     + "the requireNoModelProblems rule is skipped.");
+            skipped = true;
             return;
         }
 
@@ -104,6 +109,11 @@ public final class RequireNoModelProblems extends AbstractStandardEnforcerRule {
         if (StringUtils.isNotEmpty(location)) {
             message.append(" @ ").append(location);
         }
+    }
+
+    @Override
+    public boolean isSkipped() {
+        return skipped;
     }
 
     @Override
