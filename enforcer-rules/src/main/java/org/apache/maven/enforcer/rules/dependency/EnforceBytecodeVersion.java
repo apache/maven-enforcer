@@ -245,6 +245,8 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
         List<Dependency> dependencies = null;
         if (!searchTransitive) {
             dependencies = ArtifactUtils.getDirectDependencyArtifacts(session.getCurrentProject()).stream()
+                    .filter(ma -> !(ignoreOptionals && ma.isOptional()))
+                    .filter(ma -> ignoredScopes == null || !ignoredScopes.contains(ma.getScope()))
                     .map(ma -> new Dependency(RepositoryUtils.toArtifact(ma), ma.getScope(), ma.isOptional()))
                     .collect(Collectors.toList());
         } else {
@@ -573,10 +575,9 @@ public class EnforceBytecodeVersion extends AbstractStandardEnforcerRule {
         DependencyVisitor visitor = new DependencyVisitor() {
             @Override
             public boolean visitEnter(DependencyNode node) {
+                // the root node is the project itself, not a dependency
                 if (node.getDependency() != null) {
                     result.add(node.getDependency());
-                } else {
-                    result.add(new Dependency(node.getArtifact(), null));
                 }
                 return true;
             }
