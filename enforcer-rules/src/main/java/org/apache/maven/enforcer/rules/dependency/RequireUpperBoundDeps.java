@@ -29,29 +29,40 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+import org.apache.maven.RepositoryUtils;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
-import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.OverConstrainedVersionException;
-import org.apache.maven.artifact.versioning.VersionRange;
 import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
 import org.apache.maven.enforcer.rules.AbstractStandardEnforcerRule;
 import org.apache.maven.enforcer.rules.utils.ArtifactUtils;
 import org.apache.maven.enforcer.rules.utils.ParentNodeProvider;
 import org.apache.maven.enforcer.rules.utils.ParentsVisitor;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Model;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.artifact.ArtifactTypeRegistry;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.graph.DependencyVisitor;
+import org.eclipse.aether.util.artifact.ArtifactIdUtils;
 import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
+import org.eclipse.aether.util.version.GenericVersionScheme;
+import org.eclipse.aether.version.InvalidVersionSpecificationException;
+import org.eclipse.aether.version.Version;
+import org.eclipse.aether.version.VersionConstraint;
+import org.eclipse.aether.version.VersionRange;
+import org.eclipse.aether.version.VersionScheme;
 
 import static org.apache.maven.artifact.Artifact.SCOPE_PROVIDED;
 import static org.apache.maven.artifact.Artifact.SCOPE_TEST;
@@ -104,10 +115,13 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
 
     private final MavenProject project;
 
+    private final MavenSession session;
+
     @Inject
-    public RequireUpperBoundDeps(ResolverUtil resolverUtil, MavenProject project) {
+    public RequireUpperBoundDeps(ResolverUtil resolverUtil, MavenProject project, MavenSession session) {
         this.resolverUtil = Objects.requireNonNull(resolverUtil);
         this.project = Objects.requireNonNull(project);
+        this.session = Objects.requireNonNull(session);
     }
 
     /**
@@ -149,10 +163,11 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
                 .setIncludes(includes);
         getLog().debug(() -> resolverUtil.dumpTree(node));
         node.accept(upperBoundDepsVisitor);
-        Predicate<Artifact> shouldExclude = ArtifactUtils.prepareDependencyArtifactMatcher(excludes);
-        List<String> errorMessages = buildErrorMessages(upperBoundDepsVisitor.getConflicts(), shouldExclude);
+        List<String> errorMessages = buildErrorMessages(upperBoundDepsVisitor.getConflicts(), Diagnosis.CONFLICT);
         if (failWhenManagedVersionIsAboveRequested) {
-            errorMessages.addAll(buildManagedVersionAboveRequestedErrorMessages(node, shouldExclude));
+            errorMessages.addAll(buildErrorMessages(
+                    upperBoundDepsVisitor.getManagedAboveRequestedConflicts(collectCheckedManagedIds()),
+                    Diagnosis.MANAGED_VERSION_ABOVE_REQUESTED));
         }
         if (!errorMessages.isEmpty()) {
             throw new EnforcerRuleException(
@@ -160,7 +175,8 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
         }
     }
 
-    private List<String> buildErrorMessages(List<List<DependencyNode>> conflicts, Predicate<Artifact> shouldExclude) {
+    private List<String> buildErrorMessages(List<List<DependencyNode>> conflicts, Diagnosis diagnosis) {
+        Predicate<Artifact> shouldExclude = ArtifactUtils.prepareDependencyArtifactMatcher(excludes);
         List<String> errorMessages = new ArrayList<>(conflicts.size());
         for (List<DependencyNode> conflict : conflicts) {
             Artifact artifact = ArtifactUtils.toArtifact(conflict.get(0));
@@ -168,83 +184,78 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
             if (shouldExclude.test(artifact)) {
                 getLog().info("Ignoring requireUpperBoundDeps in " + groupArt);
             } else {
-                errorMessages.add(buildErrorMessage(conflict, ""));
+                errorMessages.add(buildErrorMessage(conflict, diagnosis));
             }
         }
         return errorMessages;
-    }
-
-    private List<String> buildManagedVersionAboveRequestedErrorMessages(
-            DependencyNode root, Predicate<Artifact> shouldExclude) {
-        DependencyManagement dependencyManagement = project.getDependencyManagement();
-        if (dependencyManagement == null) {
-            return Collections.emptyList();
-        }
-        Set<String> directDependencyKeys = root.getChildren().stream()
-                .map(child -> child.getArtifact().getGroupId() + ":"
-                        + child.getArtifact().getArtifactId())
-                .collect(Collectors.toSet());
-        Set<String> projectModelIds = collectProjectModelIds();
-        List<String> errorMessages = new ArrayList<>();
-        for (org.apache.maven.model.Dependency managedDependency : dependencyManagement.getDependencies()) {
-            String key = managedDependency.getGroupId() + ":" + managedDependency.getArtifactId();
-            if (directDependencyKeys.contains(key) || !isManagedBy(managedDependency, projectModelIds)) {
-                continue;
-            }
-            List<DependencyNode> nodes =
-                    upperBoundDepsVisitor.findNodesManagedAboveRequestedVersions(managedDependency);
-            if (nodes.isEmpty()) {
-                continue;
-            }
-            if (shouldExclude.test(ArtifactUtils.toArtifact(nodes.get(0)))) {
-                getLog().info("Ignoring requireUpperBoundDeps in " + key);
-                continue;
-            }
-            errorMessages.add(buildErrorMessage(nodes, ". The managed version is above every requested version"));
-        }
-        return errorMessages;
-    }
-
-    private Set<String> collectProjectModelIds() {
-        Set<String> modelIds = new HashSet<>();
-        for (MavenProject lineageProject = project;
-                lineageProject != null;
-                lineageProject = lineageProject.getParent()) {
-            modelIds.add(toModelId(lineageProject.getOriginalModel()));
-        }
-        return modelIds;
     }
 
     /**
-     * Builds the id Maven gives a raw model in the input locations it tracks.
+     * Collects the versionless ids of the dependencies whose version is managed by the project or its parents,
+     * except those the project declares directly.
      */
-    private String toModelId(Model model) {
+    private Set<String> collectCheckedManagedIds() {
+        DependencyManagement dependencyManagement = project.getDependencyManagement();
+        if (dependencyManagement == null) {
+            return Collections.emptySet();
+        }
+
+        Set<String> directDependencyKeys = project.getDependencies().stream()
+                .map(dependency -> dependency.getGroupId() + ":" + dependency.getArtifactId())
+                .collect(Collectors.toSet());
+        Set<String> lineageKeys = collectLineageKeys();
+        ArtifactTypeRegistry artifactTypeRegistry =
+                session.getRepositorySession().getArtifactTypeRegistry();
+
+        return dependencyManagement.getDependencies().stream()
+                .filter(dependency -> dependency.getVersion() != null)
+                .filter(dependency ->
+                        !directDependencyKeys.contains(dependency.getGroupId() + ":" + dependency.getArtifactId()))
+                .filter(dependency -> isVersionDeclaredIn(dependency, lineageKeys))
+                .map(dependency -> RepositoryUtils.toDependency(dependency, artifactTypeRegistry))
+                .map(dependency -> ArtifactIdUtils.toVersionlessId(dependency.getArtifact()))
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Collects the {@code groupId:artifactId} of the project and its parents, both interpolated and as written in
+     * their poms.
+     */
+    private Set<String> collectLineageKeys() {
+        Set<String> lineageKeys = new HashSet<>();
+        for (MavenProject lineageProject = project;
+                lineageProject != null;
+                lineageProject = lineageProject.getParent()) {
+            lineageKeys.add(lineageProject.getGroupId() + ":" + lineageProject.getArtifactId());
+            lineageKeys.add(buildRawKey(lineageProject.getOriginalModel()));
+        }
+        return lineageKeys;
+    }
+
+    private String buildRawKey(Model model) {
         String groupId = model.getGroupId();
         if (groupId == null && model.getParent() != null) {
             groupId = model.getParent().getGroupId();
         }
-        String version = model.getVersion();
-        if (version == null && model.getParent() != null) {
-            version = model.getParent().getVersion();
-        }
-        return groupId + ":" + model.getArtifactId() + ":" + version;
+        return groupId + ":" + model.getArtifactId();
     }
 
-    private boolean isManagedBy(org.apache.maven.model.Dependency managedDependency, Set<String> modelIds) {
-        InputLocation location = managedDependency.getLocation("version");
-        if (location == null || location.getSource() == null) {
-            return true;
-        }
-        return modelIds.contains(location.getSource().getModelId());
+    private boolean isVersionDeclaredIn(org.apache.maven.model.Dependency dependency, Set<String> lineageKeys) {
+        // The version of the model id is ignored: Maven records it uninterpolated, e.g. ${revision}.
+        return Optional.ofNullable(dependency.getLocation("version"))
+                .map(InputLocation::getSource)
+                .map(InputSource::getModelId)
+                .map(modelId -> lineageKeys.stream().anyMatch(lineageKey -> modelId.startsWith(lineageKey + ":")))
+                .orElse(true);
     }
 
-    private String buildErrorMessage(List<DependencyNode> conflict, String diagnosis) {
+    private String buildErrorMessage(List<DependencyNode> conflict, Diagnosis diagnosis) {
         StringBuilder errorMessage = new StringBuilder();
         errorMessage
                 .append(System.lineSeparator())
                 .append("Require upper bound dependencies error for ")
                 .append(getFullArtifactName(conflict.get(0), false))
-                .append(diagnosis)
+                .append(diagnosis.description)
                 .append(". Paths to dependency are:")
                 .append(System.lineSeparator());
 
@@ -256,13 +267,20 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
             errorMessage.append(buildTreeString(node));
         }
 
-        appendDependencyManagementSuggestion(errorMessage, conflict);
+        appendDependencyManagementSuggestion(errorMessage, conflict, diagnosis);
 
         return errorMessage.toString();
     }
 
-    private void appendDependencyManagementSuggestion(StringBuilder errorMessage, List<DependencyNode> conflict) {
+    private void appendDependencyManagementSuggestion(
+            StringBuilder errorMessage, List<DependencyNode> conflict, Diagnosis diagnosis) {
+
         if (conflict == null || conflict.isEmpty()) {
+            return;
+        }
+        // The highest requested version may be outside a requested range.
+        if (diagnosis == Diagnosis.MANAGED_VERSION_ABOVE_REQUESTED
+                && conflict.stream().anyMatch(this::requestsRange)) {
             return;
         }
 
@@ -288,7 +306,9 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
 
         errorMessage
                 .append(System.lineSeparator())
-                .append("To fix this, add the following to your <dependencyManagement> section:")
+                .append("To fix this, ")
+                .append(diagnosis.remedy)
+                .append(" your <dependencyManagement> section:")
                 .append(System.lineSeparator())
                 .append("<dependencyManagement>")
                 .append(System.lineSeparator())
@@ -309,6 +329,11 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
                 .append("</version>")
                 .append(System.lineSeparator());
 
+        String type = ArtifactUtils.toArtifact(conflict.get(0)).getType();
+        if (!"jar".equals(type)) {
+            errorMessage.append("      <type>").append(type).append("</type>").append(System.lineSeparator());
+        }
+
         String classifier = artifact.getClassifier();
         if (classifier != null && !classifier.isEmpty()) {
             errorMessage
@@ -325,6 +350,28 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
                 .append(System.lineSeparator())
                 .append("</dependencyManagement>")
                 .append(System.lineSeparator());
+    }
+
+    private boolean requestsRange(DependencyNode node) {
+        return Optional.ofNullable(DependencyManagerUtils.getPremanagedVersion(node))
+                .flatMap(RequireUpperBoundDeps::parseVersionConstraint)
+                .map(VersionConstraint::getRange)
+                .isPresent();
+    }
+
+    /**
+     * Parses a version or a range the way the resolver does.
+     *
+     * @return the constraint, or empty when the version is malformed
+     */
+    private static Optional<VersionConstraint> parseVersionConstraint(String version) {
+        // Typed as the interface: the return type of GenericVersionScheme differs between resolver versions.
+        VersionScheme versionScheme = new GenericVersionScheme();
+        try {
+            return Optional.of(versionScheme.parseVersionConstraint(version));
+        } catch (InvalidVersionSpecificationException e) {
+            return Optional.empty();
+        }
     }
 
     private StringBuilder buildTreeString(DependencyNode node) {
@@ -374,6 +421,21 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
         }
 
         return result;
+    }
+
+    private enum Diagnosis {
+        CONFLICT("", "add the following to"),
+        MANAGED_VERSION_ABOVE_REQUESTED(
+                ". The managed version is above every requested version",
+                "lower the managed version, or override it if it is inherited, in");
+
+        private final String description;
+        private final String remedy;
+
+        Diagnosis(String description, String remedy) {
+            this.description = description;
+            this.remedy = remedy;
+        }
     }
 
     private static class RequireUpperBoundDepsVisitor implements DependencyVisitor, ParentNodeProvider {
@@ -437,27 +499,41 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
         }
 
         /**
-         * Finds the nodes managed to the version of {@code managedDependency} when that version is above
-         * every version they request.
+         * Finds the dependencies managed to a version above every version requested for them.
          *
-         * @return the managed nodes, or an empty list when one of them requests the managed version or above
+         * @param managedIds the versionless ids of the dependencies to check
+         * @return the nodes of each of these dependencies
          */
-        List<DependencyNode> findNodesManagedAboveRequestedVersions(
-                org.apache.maven.model.Dependency managedDependency) {
-            String key = managedDependency.getGroupId() + ":" + managedDependency.getArtifactId();
-            String classifier = Objects.toString(managedDependency.getClassifier(), "");
-            List<DependencyNodeHopCountPair> pairs = keyToPairsMap.getOrDefault(key, Collections.emptyList()).stream()
-                    .filter(pair ->
-                            classifier.equals(pair.getNode().getArtifact().getClassifier()))
+        List<List<DependencyNode>> getManagedAboveRequestedConflicts(Set<String> managedIds) {
+            Map<String, List<DependencyNodeHopCountPair>> pairsByVersionlessId = keyToPairsMap.values().stream()
+                    .flatMap(List::stream)
+                    .collect(Collectors.groupingBy(
+                            pair -> ArtifactIdUtils.toVersionlessId(
+                                    pair.getNode().getArtifact()),
+                            TreeMap::new,
+                            Collectors.toList()));
+            pairsByVersionlessId.keySet().retainAll(managedIds);
+
+            return pairsByVersionlessId.values().stream()
+                    .filter(this::containsNonExcludedScope)
+                    .filter(this::isManagedAboveRequestedVersions)
+                    .map(pairs -> pairs.stream()
+                            .map(DependencyNodeHopCountPair::getNode)
+                            .collect(Collectors.toList()))
                     .collect(Collectors.toList());
-            if (pairs.isEmpty() || !containsNonExcludedScope(pairs)) {
-                return Collections.emptyList();
-            }
-            ArtifactVersion managedVersion = new DefaultArtifactVersion(managedDependency.getVersion());
-            if (pairs.stream().anyMatch(pair -> pair.requestsAtLeast(managedVersion, uniqueVersions))) {
-                return Collections.emptyList();
-            }
-            return pairs.stream().map(DependencyNodeHopCountPair::getNode).collect(Collectors.toList());
+        }
+
+        private boolean isManagedAboveRequestedVersions(List<DependencyNodeHopCountPair> pairs) {
+            return pairs.stream()
+                    .filter(pair -> DependencyManagerUtils.getPremanagedVersion(pair.getNode()) != null)
+                    .findFirst()
+                    .map(pair ->
+                            pair.extractArtifactVersion(uniqueVersions, false).toString())
+                    .flatMap(RequireUpperBoundDeps::parseVersionConstraint)
+                    .map(VersionConstraint::getVersion)
+                    .filter(managedVersion ->
+                            pairs.stream().allMatch(pair -> pair.requestsBelow(managedVersion, uniqueVersions)))
+                    .isPresent();
         }
 
         private boolean containsNonExcludedScope(List<DependencyNodeHopCountPair> pairs) {
@@ -532,21 +608,32 @@ public final class RequireUpperBoundDeps extends AbstractStandardEnforcerRule {
             }
         }
 
-        private boolean requestsAtLeast(ArtifactVersion managedVersion, boolean uniqueVersions) {
-            String premanagedVersion = DependencyManagerUtils.getPremanagedVersion(node);
-            if (premanagedVersion == null) {
-                return extractArtifactVersion(uniqueVersions, false).compareTo(managedVersion) >= 0;
+        /**
+         * Tells whether every version this node accepts is below the managed one. A malformed or a dynamic version
+         * ({@code LATEST}, {@code RELEASE}) is never below.
+         */
+        private boolean requestsBelow(Version managedVersion, boolean uniqueVersions) {
+            String requestedVersion =
+                    extractArtifactVersion(uniqueVersions, true).toString();
+            if (Artifact.LATEST_VERSION.equals(requestedVersion) || Artifact.RELEASE_VERSION.equals(requestedVersion)) {
+                return false;
             }
-            VersionRange requestedRange;
-            try {
-                requestedRange = VersionRange.createFromVersionSpec(premanagedVersion);
-            } catch (InvalidVersionSpecificationException e) {
-                throw new RuntimeException("Invalid version " + premanagedVersion + " requested for " + node, e);
+
+            return parseVersionConstraint(requestedVersion)
+                    .filter(constraint -> isBelow(constraint, managedVersion))
+                    .isPresent();
+        }
+
+        private boolean isBelow(VersionConstraint constraint, Version managedVersion) {
+            VersionRange range = constraint.getRange();
+            if (range == null) {
+                return constraint.getVersion().compareTo(managedVersion) < 0;
             }
-            if (requestedRange.getRecommendedVersion() == null) {
-                return requestedRange.containsVersion(managedVersion);
-            }
-            return requestedRange.getRecommendedVersion().compareTo(managedVersion) >= 0;
+
+            VersionRange.Bound upperBound = range.getUpperBound();
+            return upperBound != null
+                    && upperBound.getVersion().compareTo(managedVersion) <= 0
+                    && !range.containsVersion(managedVersion);
         }
 
         public int getHopCount() {

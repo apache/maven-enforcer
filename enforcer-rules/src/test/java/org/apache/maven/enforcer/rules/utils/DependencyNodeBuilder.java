@@ -26,6 +26,7 @@ import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.ArtifactType;
 import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.artifact.DefaultArtifactType;
 import org.eclipse.aether.graph.DefaultDependencyNode;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
@@ -38,6 +39,7 @@ public class DependencyNodeBuilder {
     public enum Type {
         WAR(RepositoryUtils.newArtifactType("war", new DefaultArtifactHandler("war"))),
         JAR(RepositoryUtils.newArtifactType("jar", new DefaultArtifactHandler("jar"))),
+        TEST_JAR(new DefaultArtifactType("test-jar", "jar", "tests", "java")),
         POM(RepositoryUtils.newArtifactType("pom", new DefaultArtifactHandler("pom")));
 
         private final ArtifactType artifactType;
@@ -51,7 +53,7 @@ public class DependencyNodeBuilder {
         }
 
         String asString() {
-            return name().toLowerCase();
+            return artifactType.getExtension();
         }
     }
 

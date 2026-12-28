@@ -26,7 +26,7 @@ def message = 'Failed while enforcing RequireUpperBoundDeps. The error(s) are ['
         '  +-org.apache.maven.plugins.enforcer.its:menforcer146-b:1.0' + LS+
         '    +-org.apache.maven.plugins.enforcer.its:menforcer146-x:3.1 (version managed from 2.1)' + LS+
         LS+
-        'To fix this, add the following to your <dependencyManagement> section:' + LS+
+        'To fix this, lower the managed version, or override it if it is inherited, in your <dependencyManagement> section:' + LS+
         '<dependencyManagement>' + LS+
         '  <dependencies>' + LS+
         '    <dependency>' + LS+
