@@ -186,6 +186,18 @@ class RequireUpperBoundDepsTest {
     }
 
     @Test
+    void testManagedVersionAboveEveryRequestedVersionExcludedByGroupIdOnly() throws Exception {
+        rule.setLog(mock(EnforcerLogger.class));
+        rule.setFailWhenManagedVersionIsAboveRequested(true);
+        rule.setExcludes(Collections.singletonList("default-group"));
+        when(resolverUtil.resolveTransitiveDependenciesVerbose(anyList()))
+                .thenReturn(buildTreeRequestingUtil("1.4", "1.7", "2.0"));
+        manageUtil("2.0", "default-group:project:1.0");
+
+        assertThatCode(rule::execute).doesNotThrowAnyException();
+    }
+
+    @Test
     void testManagedVersionInsideRequestedRange() throws Exception {
         rule.setLog(mock(EnforcerLogger.class));
         rule.setFailWhenManagedVersionIsAboveRequested(true);
@@ -354,5 +366,52 @@ class RequireUpperBoundDepsTest {
         DependencyManagement dependencyManagement = new DependencyManagement();
         dependencyManagement.addDependency(util);
         when(project.getDependencyManagement()).thenReturn(dependencyManagement);
+    }
+
+    @Test
+    void includesMatchByGroupIdOnly() throws Exception {
+        rule.setLog(mock(EnforcerLogger.class));
+        rule.setIncludes(Collections.singletonList("default-group"));
+
+        when(resolverUtil.resolveTransitiveDependenciesVerbose(anyList())).thenReturn(conflictOnChildA());
+
+        assertThatCode(rule::execute)
+                .isInstanceOf(EnforcerRuleException.class)
+                .hasMessageContaining("default-group:childA:1.0.0:classifier")
+                .hasMessageContaining("default-group:childA:2.0.0:classifier");
+    }
+
+    @Test
+    void includesWithOtherGroupIdSkipConflict() throws Exception {
+        rule.setLog(mock(EnforcerLogger.class));
+        rule.setIncludes(Collections.singletonList("other-group"));
+
+        when(resolverUtil.resolveTransitiveDependenciesVerbose(anyList())).thenReturn(conflictOnChildA());
+
+        assertThatCode(rule::execute).doesNotThrowAnyException();
+    }
+
+    @Test
+    void excludesMatchByGroupIdOnly() throws Exception {
+        rule.setLog(mock(EnforcerLogger.class));
+        rule.setExcludes(Collections.singletonList("default-group"));
+
+        when(resolverUtil.resolveTransitiveDependenciesVerbose(anyList())).thenReturn(conflictOnChildA());
+
+        assertThatCode(rule::execute).doesNotThrowAnyException();
+    }
+
+    private static DependencyNode conflictOnChildA() {
+        return new DependencyNodeBuilder()
+                .withType(DependencyNodeBuilder.Type.POM)
+                .withChildNode(new DependencyNodeBuilder()
+                        .withArtifactId("childA")
+                        .withVersion("1.0.0")
+                        .build())
+                .withChildNode(new DependencyNodeBuilder()
+                        .withArtifactId("childA")
+                        .withVersion("2.0.0")
+                        .build())
+                .build();
     }
 }

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.maven.BuildFailureException;
@@ -420,7 +421,10 @@ public final class RequirePluginVersions extends AbstractStandardEnforcerRule {
                 if (b != null) {
                     List<Plugin> plugins = b.getPlugins();
                     if (plugins != null) {
-                        result.addAll(plugins);
+                        // resolve groupId/artifactId/version expressions, same as getAllPluginEntries()'s
+                        // profile plugins below: otherwise a property-based artifactId here never matches
+                        // the resolved artifactId isMatchingPlugin() compares it against.
+                        result.addAll(utils.resolvePlugins(plugins));
                     }
                 }
             }
@@ -813,6 +817,16 @@ public final class RequirePluginVersions extends AbstractStandardEnforcerRule {
         getReportingPlugins(plugins, project.getModel());
         getPluginManagementPlugins(plugins, project.getModel());
         addPluginsInProfiles(plugins, project.getModel());
+
+        // Model processors can supply versions before Maven adds default lifecycle bindings.
+        List<Plugin> insertedPlugins = ofNullable(project.getOriginalModel())
+                .map(Model::getBuild)
+                .map(PluginContainer::getPlugins)
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .filter(plugin -> plugin.getVersion() != null && plugin.getLocation("artifactId") == null)
+                .collect(Collectors.toList());
+        plugins.addAll(PluginWrapper.addAll(insertedPlugins, false));
 
         return plugins;
     }

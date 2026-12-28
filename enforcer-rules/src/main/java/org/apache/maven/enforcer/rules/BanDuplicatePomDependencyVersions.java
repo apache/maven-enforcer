@@ -21,8 +21,9 @@ package org.apache.maven.enforcer.rules;
 import javax.inject.Inject;
 import javax.inject.Named;
 
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -63,7 +64,7 @@ public final class BanDuplicatePomDependencyVersions extends AbstractStandardEnf
         // re-read model, because M3 uses optimized model
         MavenXpp3Reader modelReader = new MavenXpp3Reader();
 
-        try (FileInputStream pomInputStream = new FileInputStream(project.getFile())) {
+        try (InputStream pomInputStream = Files.newInputStream(project.getFile().toPath())) {
             Model model = modelReader.read(pomInputStream, false);
             maven2Validation(model);
         } catch (IOException | XmlPullParserException e) {
@@ -125,7 +126,8 @@ public final class BanDuplicatePomDependencyVersions extends AbstractStandardEnf
             }
             message.append("Found ").append(duplicates).append(" duplicate dependency ");
             message.append(duplicateDependencies.size() == 1 ? "declaration" : "declarations")
-                    .append(" in this project:" + System.lineSeparator());
+                    .append(" in this project:")
+                    .append(System.lineSeparator());
             message.append(summary);
             throw new EnforcerRuleException(message.toString());
         }
@@ -140,7 +142,8 @@ public final class BanDuplicatePomDependencyVersions extends AbstractStandardEnf
                         .append(entry.getKey())
                         .append("] (")
                         .append(entry.getValue())
-                        .append(" times)" + System.lineSeparator());
+                        .append(" times)")
+                        .append(System.lineSeparator());
             }
         }
     }

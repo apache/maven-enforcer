@@ -19,7 +19,6 @@
 package org.apache.maven.enforcer.rules.files;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -58,7 +57,7 @@ class TestRequireFilesExist {
     void testFileOsIndependentExists() {
         rule.setFilesList(Collections.singletonList(new File("POM.xml")));
 
-        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, () -> rule.execute());
+        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
         assertNotNull(e.getMessage());
     }
@@ -95,7 +94,7 @@ class TestRequireFilesExist {
     void testEmptyFile() {
         rule.setFilesList(Collections.singletonList(null));
 
-        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, () -> rule.execute());
+        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
         assertNotNull(e.getMessage());
     }
@@ -112,7 +111,7 @@ class TestRequireFilesExist {
         rule.setFilesList(Collections.emptyList());
         assertTrue(rule.getFiles().isEmpty());
 
-        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, () -> rule.execute());
+        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
         assertNotNull(e.getMessage());
     }
@@ -133,7 +132,7 @@ class TestRequireFilesExist {
         assertFalse(f.exists());
         rule.setFilesList(Collections.singletonList(f));
 
-        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, () -> rule.execute());
+        EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
 
         assertNotNull(e.getMessage());
     }
@@ -153,7 +152,7 @@ class TestRequireFilesExist {
     }
 
     @Test
-    void testFileExistsSatisfyAny() throws EnforcerRuleException, IOException {
+    void testFileExistsSatisfyAny() throws Exception {
         File f = File.createTempFile("junit", null, temporaryFolder);
         f.delete();
 

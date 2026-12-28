@@ -28,7 +28,7 @@
   </parent>
   <groupId>org.apache.maven.enforcer</groupId>
   <artifactId>enforcer</artifactId>
-  <version>3.7.1-SNAPSHOT</version>
+  <version>3.8.1-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>Apache Maven Enforcer</name>
@@ -80,14 +80,18 @@
     <mavenVersion>3.9.16</mavenVersion>
     <maven.site.path>enforcer-archives/enforcer-LATEST</maven.site.path>
     <mockito.version>4.11.0</mockito.version>
-    <project.build.outputTimestamp>2026-10-26T22:26:09Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-21T23:29:47Z</project.build.outputTimestamp>
     <!-- the same as in Maven  -->
     <resolver.version>1.9.27</resolver.version>
     <version.slf4j>1.7.36</version.slf4j>
+    <!-- optional dependency of the evaluateGroovy rule; ITs add it to the plugin -->
+    <version.groovy>4.0.34</version.groovy>
 
     <!-- plugins used in IT, not defined in parent -->
     <version.maven-pmd-plugin>3.28.0</version.maven-pmd-plugin>
     <version.maven-wrapper-plugin>3.3.4</version.maven-wrapper-plugin>
+    <!-- each IT forks its own Maven; override with -Dinvoker.parallelThreads=N -->
+    <invoker.parallelThreads>0.75C</invoker.parallelThreads>
   </properties>
 
   <dependencyManagement>
