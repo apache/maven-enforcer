@@ -27,11 +27,7 @@ The Enforcer plugin provides goals to control certain environmental constraints
 such as Maven version, JDK version and OS family along with many more built-in
 rules and user created rules.
 
-You have found a bug, or you have an idea for a cool new feature? Contributing
-code is a great way to give something back to the open source community. Before
-you dig right into the code, there are a few guidelines that we need
-contributors to follow so that we can have a chance of keeping on top of
-things.
+See [AGENTS.md](AGENTS.md) for project-specific regression checks.
 
 Getting Started
 ---------------
