@@ -139,13 +139,45 @@ class BanSplitPackagesTest {
     }
 
     @Test
-    void overlapBetweenTwoExplicitDependencyModulesFails() throws Exception {
+    void overlapBetweenTwoUnrequiredDependencyModulesOnlyWarnsByDefault() throws Exception {
+        // Neither dependency module is the project's own output nor required by it, so the clash cannot
+        // break the project's module resolution today: a <classpathSeverity> hazard, not an error (PR
+        // #1000 review). It only matters once the project requires one side — see the next test.
         modularProject("com.example.app.Main");
+        dependencies(
+                modularDependency("com.acme.one", "com.acme.shared.A"),
+                modularDependency("com.acme.two", "com.acme.shared.B"));
+        assertDoesNotThrow(rule::execute);
+        ArgumentCaptor<CharSequence> warning = ArgumentCaptor.forClass(CharSequence.class);
+        verify(log).warn(warning.capture());
+        assertTrue(warning.getValue().toString().contains("com.acme.shared"));
+    }
+
+    @Test
+    void overlapBetweenDependencyModulesFailsWhenOneIsRequired() throws Exception {
+        // Once the project `requires` one of them, the pair reaches its module graph and must fail.
+        ModuleInfoFixtures.module("com.example.app").requires("com.acme.one").writeTo(outputDirectory);
+        ModuleInfoFixtures.writeDummyClass(outputDirectory, "com.example.app.Main");
         dependencies(
                 modularDependency("com.acme.one", "com.acme.shared.A"),
                 modularDependency("com.acme.two", "com.acme.shared.B"));
         EnforcerRuleException e = assertThrows(EnforcerRuleException.class, rule::execute);
         assertTrue(e.getMessage().contains("com.acme.shared"));
+    }
+
+    @Test
+    void nonModularProjectWithOverlappingModularDependenciesOnlyWarns() throws Exception {
+        // A classpath-only project (no module-info) with two module-info-bearing dependencies that share
+        // a package — e.g. two javax.activation API jars of different groupIds. Everything ends up on the
+        // classpath, where the overlap is legal, so this must not fail (PR #1000 review).
+        ModuleInfoFixtures.writeDummyClass(outputDirectory, "com.example.app.Main");
+        dependencies(
+                modularDependency("com.acme.one", "com.acme.shared.A"),
+                modularDependency("com.acme.two", "com.acme.shared.B"));
+        assertDoesNotThrow(rule::execute);
+        ArgumentCaptor<CharSequence> warning = ArgumentCaptor.forClass(CharSequence.class);
+        verify(log).warn(warning.capture());
+        assertTrue(warning.getValue().toString().contains("com.acme.shared"));
     }
 
     @Test

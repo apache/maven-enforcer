@@ -138,7 +138,7 @@ final class ArtifactModuleScanner {
     private static Set<String> scanPackages(File file) throws IOException {
         Set<String> packages = new TreeSet<String>();
         if (file.isDirectory()) {
-            collectPackages(file, "", packages);
+            packages.addAll(collectDirectoryPackages(file));
         } else if (file.isFile()) {
             try (JarFile jar = new JarFile(file)) {
                 for (Enumeration<JarEntry> entries = jar.entries(); entries.hasMoreElements(); ) {
@@ -154,6 +154,19 @@ final class ArtifactModuleScanner {
         return packages;
     }
 
+    /**
+     * Every package below {@code directory} that holds at least one {@code .class} file. {@code META-INF}
+     * is skipped, matching the JAR scan above: it is not a Java package, and a multi-release JAR's
+     * {@code META-INF/versions/<n>/...} classes are version overlays of the base packages, not packages
+     * of their own. Shared with {@code BanSplitPackages}, which walks the project's own compiled output
+     * the same way.
+     */
+    static Set<String> collectDirectoryPackages(File directory) {
+        Set<String> packages = new TreeSet<String>();
+        collectPackages(directory, "", packages);
+        return packages;
+    }
+
     private static void collectPackages(File directory, String packageName, Set<String> packages) {
         File[] entries = directory.listFiles();
         if (entries == null) {
@@ -161,6 +174,11 @@ final class ArtifactModuleScanner {
         }
         for (File entry : entries) {
             if (entry.isDirectory()) {
+                // META-INF is not a package; the JAR scan skips everything under META-INF/ (incl.
+                // multi-release versions/<n>/ overlays), so the directory scan skips it too.
+                if (packageName.isEmpty() && "META-INF".equals(entry.getName())) {
+                    continue;
+                }
                 String childPackage = packageName.isEmpty() ? entry.getName() : packageName + "." + entry.getName();
                 collectPackages(entry, childPackage, packages);
             } else if (!packageName.isEmpty() && entry.getName().endsWith(".class")) {

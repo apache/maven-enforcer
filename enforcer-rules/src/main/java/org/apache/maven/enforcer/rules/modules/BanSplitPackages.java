@@ -48,11 +48,15 @@ import org.eclipse.aether.graph.DependencyNode;
  * dependency, or a copied resource placing classes of a foreign package into the project's output.
  *
  * <p>The rule intersects the package sets of the project's compiled output(s) (classic layout and
- * the Maven&nbsp;4 module source hierarchy) and of every declared dependency — deliberately
- * <em>not</em> only the {@code requires}d modules, which is exactly what catches the silent
- * variant. Overlaps between two modules that would both end up on the module path are errors;
- * overlaps involving a plain classpath artifact are legal today and reported at
- * {@code <classpathSeverity>} (default {@code warn}) as a modularization hazard.</p>
+ * the Maven&nbsp;4 module source hierarchy) and of every resolved dependency (all transitive scopes
+ * except {@code test}) — deliberately <em>not</em> only the {@code requires}d modules, which is
+ * exactly what catches the silent variant. An overlap is an <em>error</em> only when both owners end
+ * up on the module path <em>and</em> at least one of them is the project's own output or a module the
+ * project actually {@code requires}: those are the overlaps that break the project's module graph.
+ * Two dependency modules that nobody {@code requires}, and any overlap involving a plain classpath
+ * artifact, are legal today and reported at {@code <classpathSeverity>} (default {@code warn}) as a
+ * modularization hazard. A non-modular project (no output carries a module descriptor) builds nothing
+ * on the module path, so all of its overlaps are classpath overlaps.</p>
  */
 @Named("banSplitPackages")
 public final class BanSplitPackages extends AbstractModuleInfoRule {
@@ -107,12 +111,15 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
         private final String display;
         private final JavaModuleInfo module;
         private final boolean automatic;
+        private final boolean projectOutput;
         private final Set<String> packages;
 
-        private PackageOwner(String display, JavaModuleInfo module, boolean automatic, Set<String> packages) {
+        private PackageOwner(
+                String display, JavaModuleInfo module, boolean automatic, boolean projectOutput, Set<String> packages) {
             this.display = display;
             this.module = module;
             this.automatic = automatic;
+            this.projectOutput = projectOutput;
             this.packages = packages;
         }
     }
@@ -122,17 +129,35 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
         private final String packageName;
         private final PackageOwner first;
         private final PackageOwner second;
-        private final boolean modulePath;
+        /** Both owners resolve onto the module path; only then can the clash break module resolution. */
+        private final boolean bothOnModulePath;
+        /** A build error: {@link #bothOnModulePath} and one side anchors the project's module graph. */
+        private final boolean error;
 
-        private Overlap(String packageName, PackageOwner first, PackageOwner second, boolean modulePath) {
+        private Overlap(
+                String packageName, PackageOwner first, PackageOwner second, boolean bothOnModulePath, boolean error) {
             this.packageName = packageName;
             this.first = first;
             this.second = second;
-            this.modulePath = modulePath;
+            this.bothOnModulePath = bothOnModulePath;
+            this.error = error;
         }
 
         private String describe() {
             return "package " + packageName + " is contained in " + first.display + " and " + second.display;
+        }
+
+        /** The warning wording for an overlap demoted to {@code <classpathSeverity>}. */
+        private String hazardNote() {
+            return bothOnModulePath
+                    ? "both modules are on the module path but neither is required by the project; legal today, "
+                            + "but a resolution error the moment either side is required"
+                    : "legal on the classpath, but will break a move to the module path";
+        }
+
+        /** The short label naming why the overlap is not an outright error. */
+        private String classpathSeverityLabel() {
+            return bothOnModulePath ? "unrequired module-path overlap" : "classpath overlap";
         }
     }
 
@@ -145,22 +170,29 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
 
         List<PackageOwner> owners = new ArrayList<>();
         Set<String> projectRequires = new HashSet<>();
-        collectProjectOutputs(owners, projectRequires);
+        boolean projectModular = collectProjectOutputs(owners, projectRequires);
         collectDependencies(owners);
 
-        List<Overlap> overlaps = findOverlaps(owners, projectRequires);
+        List<Overlap> overlaps = findOverlaps(owners, projectModular, projectRequires);
         report(overlaps);
     }
 
-    /** One package owner per compiled project output; also accumulates the project's {@code requires}. */
-    private void collectProjectOutputs(List<PackageOwner> owners, Set<String> projectRequires)
+    /**
+     * One package owner per compiled project output; also accumulates the project's {@code requires}.
+     *
+     * @return {@code true} if at least one project output carries a module descriptor. A project where
+     *         none does is non-modular: it builds nothing on the module path, so every overlap it has is
+     *         a classpath overlap.
+     */
+    private boolean collectProjectOutputs(List<PackageOwner> owners, Set<String> projectRequires)
             throws EnforcerRuleException {
         List<ModuleOutput> outputs = moduleOutputs();
         warnIfNothingInspected(outputs);
+        boolean projectModular = false;
         for (ModuleOutput output : outputs) {
-            Set<String> packages = new TreeSet<>();
-            collectOutputPackages(output.root(), "", packages);
             JavaModuleInfo module = output.moduleInfo();
+            projectModular |= module != null;
+            Set<String> packages = ArtifactModuleScanner.collectDirectoryPackages(output.root());
             if (module != null) {
                 projectRequires.addAll(module.requires());
             }
@@ -177,24 +209,9 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
             // The compiled module-info's package list is only finalized at packaging time, and
             // offending classes are frequently added after compile (generation, copy) — so the
             // walked directory content is authoritative, not the descriptor.
-            owners.add(new PackageOwner(display, module, false, packages));
+            owners.add(new PackageOwner(display, module, false, true, packages));
         }
-    }
-
-    /** Every package below {@code directory} that holds at least one class file. */
-    private void collectOutputPackages(File directory, String packageName, Set<String> packages) {
-        File[] entries = directory.listFiles();
-        if (entries == null) {
-            return;
-        }
-        for (File entry : entries) {
-            if (entry.isDirectory()) {
-                String childPackage = packageName.isEmpty() ? entry.getName() : packageName + "." + entry.getName();
-                collectOutputPackages(entry, childPackage, packages);
-            } else if (!packageName.isEmpty() && entry.getName().endsWith(".class")) {
-                packages.add(packageName);
-            }
-        }
+        return projectModular;
     }
 
     /** One package owner per resolved declared dependency (test scope excluded). */
@@ -222,7 +239,7 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
             String display = module != null
                     ? "module " + module.name() + " (" + id + (scanned.isAutomatic() ? ", automatic)" : ")")
                     : "the non-modular dependency " + id;
-            owners.add(new PackageOwner(display, module, scanned.isAutomatic(), scanned.packages()));
+            owners.add(new PackageOwner(display, module, scanned.isAutomatic(), false, scanned.packages()));
         }
     }
 
@@ -243,7 +260,7 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
         }
     }
 
-    private List<Overlap> findOverlaps(List<PackageOwner> owners, Set<String> projectRequires) {
+    private List<Overlap> findOverlaps(List<PackageOwner> owners, boolean projectModular, Set<String> projectRequires) {
         List<Overlap> overlaps = new ArrayList<>();
         for (int i = 0; i < owners.size(); i++) {
             for (int j = i + 1; j < owners.size(); j++) {
@@ -255,9 +272,16 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
                 if (shared.isEmpty()) {
                     continue;
                 }
-                boolean modulePath = isOnModulePath(first, projectRequires) && isOnModulePath(second, projectRequires);
+                boolean bothOnModulePath = isOnModulePath(first, projectModular, projectRequires)
+                        && isOnModulePath(second, projectModular, projectRequires);
+                // An overlap breaks resolution only when it reaches the project's module graph: at least
+                // one side must be the project's own output or a module the project requires. Two
+                // dependency modules that nobody requires cannot clash at resolution today, so they are a
+                // <classpathSeverity> hazard rather than an error.
+                boolean error =
+                        bothOnModulePath && (isAnchored(first, projectRequires) || isAnchored(second, projectRequires));
                 for (String packageName : shared) {
-                    overlaps.add(new Overlap(packageName, first, second, modulePath));
+                    overlaps.add(new Overlap(packageName, first, second, bothOnModulePath, error));
                 }
             }
         }
@@ -265,28 +289,40 @@ public final class BanSplitPackages extends AbstractModuleInfoRule {
     }
 
     /**
-     * Whether the owner ends up on the module path: an explicit module always does (for the silent
-     * variant it is exactly the not-{@code requires}d explicit module that breaks late); an
-     * automatic module only when the project actually {@code requires} its derived name; a
-     * non-modular artifact never does.
+     * Whether the owner ends up on the module path. A non-modular project (no output carries a
+     * descriptor) builds nothing on the module path, so every owner is on the classpath. Otherwise an
+     * explicit module always is (for the silent variant it is exactly the not-{@code requires}d explicit
+     * module that breaks late); an automatic module only when the project actually {@code requires} its
+     * derived name; a non-modular artifact never does.
      */
-    private boolean isOnModulePath(PackageOwner owner, Set<String> projectRequires) {
-        if (owner.module == null) {
+    private boolean isOnModulePath(PackageOwner owner, boolean projectModular, Set<String> projectRequires) {
+        if (!projectModular || owner.module == null) {
             return false;
         }
         return !owner.automatic || projectRequires.contains(owner.module.name());
     }
 
+    /**
+     * Whether the owner anchors the project's module graph — it is the project's own output, or a module
+     * the project actually {@code requires}. A module-path overlap is an error only when at least one
+     * side anchors it; two unrequired dependency modules cannot break resolution and are reported at
+     * {@code <classpathSeverity>} instead. Only the project's direct {@code requires} count here, which
+     * errs on the quiet side (see the rule documentation).
+     */
+    private boolean isAnchored(PackageOwner owner, Set<String> projectRequires) {
+        return owner.projectOutput || (owner.module != null && projectRequires.contains(owner.module.name()));
+    }
+
     private void report(List<Overlap> overlaps) throws EnforcerRuleException {
         Set<String> failures = new LinkedHashSet<>();
         for (Overlap overlap : overlaps) {
-            if (overlap.modulePath) {
+            if (overlap.error) {
                 failures.add(overlap.describe());
             } else if (SEVERITY_ERROR.equals(classpathSeverity)) {
-                failures.add(overlap.describe() + " (classpath overlap, <classpathSeverity> is 'error')");
+                failures.add(overlap.describe() + " (" + overlap.classpathSeverityLabel()
+                        + ", <classpathSeverity> is 'error')");
             } else if (SEVERITY_WARN.equals(classpathSeverity)) {
-                getLog().warn(ruleName() + ": " + overlap.describe()
-                        + " — legal on the classpath, but will break a move to the module path");
+                getLog().warn(ruleName() + ": " + overlap.describe() + " — " + overlap.hazardNote());
             }
         }
         if (!failures.isEmpty()) {
