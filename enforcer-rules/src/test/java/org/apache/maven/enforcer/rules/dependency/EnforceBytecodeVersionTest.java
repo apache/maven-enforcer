@@ -18,16 +18,46 @@
  */
 package org.apache.maven.enforcer.rules.dependency;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.stream.Stream;
 
+import org.apache.maven.enforcer.rule.api.EnforcerRuleException;
+import org.apache.maven.execution.MavenSession;
+import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.graph.Dependency;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class EnforceBytecodeVersionTest {
+
+    @Test
+    void resolvesDirectDependenciesWithoutFiles() throws Exception {
+        ResolverUtil resolver = mock(ResolverUtil.class);
+        EnforceBytecodeVersion rule = new EnforceBytecodeVersion(mock(MavenSession.class), resolver);
+        Field searchTransitive = EnforceBytecodeVersion.class.getDeclaredField("searchTransitive");
+        searchTransitive.setAccessible(true);
+        searchTransitive.setBoolean(rule, false);
+        DefaultArtifact artifact = new DefaultArtifact("example", "dependency", "jar", "1");
+        EnforcerRuleException failure = new EnforcerRuleException("resolution failed");
+        when(resolver.resolveArtifact(artifact)).thenThrow(failure);
+        Method check = EnforceBytecodeVersion.class.getDeclaredMethod("isBadDependency", Dependency.class);
+        check.setAccessible(true);
+
+        InvocationTargetException thrown = assertThrows(
+                InvocationTargetException.class, () -> check.invoke(rule, new Dependency(artifact, "compile")));
+        assertSame(failure, thrown.getCause());
+    }
 
     static Stream<Arguments> renderVersion() {
         return Stream.of(
