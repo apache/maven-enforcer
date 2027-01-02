@@ -34,12 +34,15 @@ import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.ArtifactTypeRegistry;
 import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.collection.DependencyCollectionException;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.graph.DependencyVisitor;
+import org.eclipse.aether.resolution.ArtifactRequest;
+import org.eclipse.aether.resolution.ArtifactResolutionException;
 import org.eclipse.aether.resolution.DependencyRequest;
 import org.eclipse.aether.resolution.DependencyResolutionException;
 import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
@@ -167,6 +170,18 @@ class ResolverUtil {
             }
         } catch (DependencyCollectionException | DependencyResolutionException e) {
             throw new EnforcerRuleException("Could not build dependency tree " + e.getLocalizedMessage(), e);
+        }
+    }
+
+    Artifact resolveArtifact(Artifact artifact) throws EnforcerRuleException {
+        MavenProject project = session.getCurrentProject();
+        ArtifactRequest request = new ArtifactRequest(artifact, project.getRemoteProjectRepositories(), null);
+        try {
+            return repositorySystem
+                    .resolveArtifact(session.getRepositorySession(), request)
+                    .getArtifact();
+        } catch (ArtifactResolutionException e) {
+            throw new EnforcerRuleException("Could not resolve " + artifact, e);
         }
     }
 
