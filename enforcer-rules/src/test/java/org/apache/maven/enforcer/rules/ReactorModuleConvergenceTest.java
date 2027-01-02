@@ -138,6 +138,55 @@ class ReactorModuleConvergenceTest {
     }
 
     @Test
+    void shouldAllowCompanyParentWhenAggregatorInheritsFromBaseProject() throws Exception {
+        MavenProject base = createProjectParent(createCompanyParent());
+        when(base.isExecutionRoot()).thenReturn(false);
+        MavenProject aggregator = createProjectChild1(base);
+        when(aggregator.isExecutionRoot()).thenReturn(true);
+        setupSortedProjects(Arrays.asList(base, aggregator));
+
+        rule.execute();
+    }
+
+    @Test
+    void shouldAllowParentlessBaseProjectAboveSeveralModules() throws Exception {
+        MavenProject base = new MavenProject();
+        base.setGroupId("org.apache.enforcer");
+        base.setArtifactId("parent");
+        base.setVersion("1.0-SNAPSHOT");
+        // Maven can resolve the same parent to a different project instance.
+        MavenProject intermediate =
+                createProjectChild1(new MavenProject(base.getModel().clone()));
+        MavenProject aggregator = createProjectChild2(intermediate);
+        when(aggregator.isExecutionRoot()).thenReturn(true);
+        setupSortedProjects(Arrays.asList(base, intermediate, aggregator));
+
+        rule.execute();
+    }
+
+    @Test
+    void shouldNotExemptAModuleWhenTheExecutionRootIsNotSelected() {
+        MavenProject module = createProjectChild1(null);
+        setupSortedProjects(Collections.singletonList(module));
+
+        EnforcerRuleException error = assertThrows(EnforcerRuleException.class, rule::execute);
+        assertThat(error).hasMessageContaining(module.getId());
+    }
+
+    @Test
+    void shouldStillCheckModulesOutsideTheAggregatorsParentChain() {
+        MavenProject base = createProjectParent(createCompanyParent());
+        when(base.isExecutionRoot()).thenReturn(false);
+        MavenProject aggregator = createProjectChild1(base);
+        when(aggregator.isExecutionRoot()).thenReturn(true);
+        MavenProject unrelated = createProjectChild2(null);
+        setupSortedProjects(Arrays.asList(unrelated, base, aggregator));
+
+        EnforcerRuleException error = assertThrows(EnforcerRuleException.class, rule::execute);
+        assertThat(error).hasMessageContaining(unrelated.getId());
+    }
+
+    @Test
     void shouldFailWithMissingParentsInReactory() {
         assertThrows(EnforcerRuleException.class, () -> {
             MavenProject mp1 = createProjectParent();
