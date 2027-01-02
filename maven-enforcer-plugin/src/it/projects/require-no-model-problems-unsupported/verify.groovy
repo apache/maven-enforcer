@@ -18,3 +18,4 @@
  */
 File buildLog = new File( basedir, 'build.log' )
 assert buildLog.text.contains( 'MavenSession#getModelProblems() is unavailable; the requireNoModelProblems rule is skipped.' )
+assert !buildLog.text.contains( 'RequireNoModelProblems passed' )
