@@ -128,7 +128,7 @@ class TestRequireJavaVersion {
 
         assertThatThrownBy(() -> rule.execute())
                 .isInstanceOf(EnforcerRuleException.class)
-                .hasMessage("The requested JDK version %s is invalid.", requiredVersion);
+                .hasMessage("The requested JDK version %1$s is invalid: Unbounded range: %1$s", requiredVersion);
     }
 
     @Test
