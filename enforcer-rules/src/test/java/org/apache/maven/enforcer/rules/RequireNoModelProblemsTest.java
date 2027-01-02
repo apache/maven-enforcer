@@ -57,7 +57,7 @@ class RequireNoModelProblemsTest {
         assertDoesNotThrow(rule::execute);
 
         verify(logger).warn(contains("getModelProblems() is unavailable"));
-        assertTrue(rule.isSkipped());
+        assertTrue(rule.wasRuleSkipped());
     }
 
     private static boolean hasModelProblemsAccessor() {
@@ -76,7 +76,7 @@ class RequireNoModelProblemsTest {
 
         assertDoesNotThrow(rule::execute);
 
-        assertFalse(rule.isSkipped());
+        assertFalse(rule.wasRuleSkipped());
     }
 
     @Test

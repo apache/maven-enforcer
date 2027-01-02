@@ -432,7 +432,7 @@ class TestEnforceMojo {
         Log logSpy = setupLogSpy();
 
         AbstractEnforcerRule skippedRule = Mockito.mock(AbstractEnforcerRule.class);
-        when(skippedRule.isSkipped()).thenReturn(true);
+        when(skippedRule.wasRuleSkipped()).thenReturn(true);
         AbstractEnforcerRule passedRule = Mockito.mock(AbstractEnforcerRule.class);
         when(ruleManager.createRules(any(), any()))
                 .thenReturn(Arrays.asList(

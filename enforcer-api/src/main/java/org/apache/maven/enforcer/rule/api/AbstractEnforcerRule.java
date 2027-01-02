@@ -92,7 +92,7 @@ public abstract class AbstractEnforcerRule extends AbstractEnforcerRuleBase {
      * @return {@code true} if the check was skipped
      * @since 3.8.1
      */
-    public boolean isSkipped() {
+    public boolean wasRuleSkipped() {
         return false;
     }
 }

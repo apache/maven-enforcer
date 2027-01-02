@@ -112,7 +112,7 @@ public final class RequireNoModelProblems extends AbstractStandardEnforcerRule {
     }
 
     @Override
-    public boolean isSkipped() {
+    public boolean wasRuleSkipped() {
         return skipped;
     }
 
