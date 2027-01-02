@@ -44,6 +44,7 @@ import org.eclipse.aether.util.graph.visitor.PathRecordingDependencyVisitor;
 import org.eclipse.aether.util.version.GenericVersionScheme;
 import org.eclipse.aether.version.InvalidVersionSpecificationException;
 import org.eclipse.aether.version.VersionConstraint;
+import org.eclipse.aether.version.VersionScheme;
 
 /**
  * This rule bans dependencies having a version which requires resolution (i.e. dynamic versions which might change with
@@ -134,7 +135,7 @@ public final class BanDynamicVersions extends AbstractStandardEnforcerRule {
 
         private final Predicate<DependencyNode> predicate;
 
-        private GenericVersionScheme versionScheme;
+        private final VersionScheme versionScheme;
 
         public List<String> getViolations() {
             return violations;
